@@ -177,6 +177,12 @@
         connecting: false,
         printing: false
       },
+      serialPrinter: {
+        port: null,
+        name: "",
+        connecting: false,
+        printing: false
+      },
       data: {
         Users: [],
         Produk: [],
@@ -929,17 +935,28 @@
             </div>
           </div>
 
-          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
             <div class="flex items-center justify-between">
               <div>
-                <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (58mm)</h3>
-                <p class="text-xs text-slate-500 mt-0.5">${state.btPrinter.characteristic ? `Terhubung: <b class="text-emerald-600">${escapeHtml(state.btPrinter.name || "Printer BLE")}</b>` : "Belum terhubung (Chrome/Edge HTTPS atau localhost)"}</p>
+                <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth BLE (58mm)</h3>
+                <p class="text-xs text-slate-500 mt-0.5">${state.btPrinter.characteristic ? `Terhubung: <b class="text-emerald-600">${escapeHtml(state.btPrinter.name || "Printer BLE")}</b>` : "Untuk printer BLE (Chrome/Edge HTTPS)"}</p>
               </div>
               ${state.btPrinter.characteristic
                 ? `<button onclick="disconnectBluetoothPrinter()" class="px-3 py-1.5 text-xs font-semibold bg-rose-50 text-rose-600 rounded-xl">Putus</button>`
                 : `<button onclick="connectBluetoothPrinter()" ${state.btPrinter.connecting ? "disabled" : ""} class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.connecting ? "Menghubungkan..." : "Hubungkan"}</button>`
               }
             </div>
+            <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between">
+              <div>
+                <h4 class="text-xs font-bold text-slate-800">Printer Serial / COM / USB (PC)</h4>
+                <p class="text-[11px] text-slate-500">${state.serialPrinter.port ? `<b class="text-emerald-600">Terhubung</b>` : "Untuk Bluetooth Classic COM / USB di Windows"}</p>
+              </div>
+              ${state.serialPrinter.port
+                ? `<button onclick="disconnectSerialPrinter()" class="px-3 py-1.5 text-xs font-semibold bg-rose-50 text-rose-600 rounded-xl">Putus</button>`
+                : `<button onclick="connectSerialPrinter()" ${state.serialPrinter.connecting ? "disabled" : ""} class="px-3 py-1.5 text-xs font-semibold bg-slate-800 text-white rounded-xl disabled:opacity-60">${state.serialPrinter.connecting ? "Menghubungkan..." : "Pilih Port"}</button>`
+              }
+            </div>
+            <p class="text-[11px] text-slate-400">Tips HP Android (EPPOS/Panda/Zjiang Bluetooth Classic): gunakan tombol <b>RawBT (HP)</b> pada modal struk.</p>
           </div>
 
           ${isAdmin ? `
@@ -1030,11 +1047,13 @@
               ${buildReceiptHtml(r)}
             </div>
 
-            <div class="flex gap-2 mt-4 no-print">
-              <button onclick="state.receiptModal = null; render();" class="py-2.5 px-3 text-xs font-semibold bg-slate-100 text-slate-700 rounded-xl">Tutup</button>
-              <button onclick="printThermalReceipt()" class="flex-1 py-2.5 text-xs font-semibold bg-slate-800 text-white rounded-xl">Cetak Biasa</button>
-              <button onclick="printBluetoothReceipt()" ${state.btPrinter.printing ? "disabled" : ""} class="flex-1 py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "Mencetak..." : "Bluetooth"}</button>
+            <div class="grid grid-cols-2 gap-2 mt-4 no-print">
+              <button onclick="printBluetoothReceipt()" ${state.btPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "Mencetak..." : "Bluetooth BLE"}</button>
+              <button onclick="printRawBtReceipt()" class="py-2.5 text-xs font-semibold bg-sky-600 text-white rounded-xl">RawBT (HP)</button>
+              <button onclick="printSerialReceipt()" ${state.serialPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-slate-800 text-white rounded-xl disabled:opacity-60">${state.serialPrinter.printing ? "Mencetak..." : "Serial / USB (PC)"}</button>
+              <button onclick="printThermalReceipt()" class="py-2.5 text-xs font-semibold bg-slate-200 text-slate-800 rounded-xl">Cetak Biasa</button>
             </div>
+            <button onclick="state.receiptModal = null; render();" class="w-full mt-2 py-2.5 text-xs font-semibold bg-slate-100 text-slate-600 rounded-xl no-print">Tutup</button>
           </div>
         </div>
       `;
@@ -1150,14 +1169,20 @@
       window.print();
     }
 
-    // ==================== WEB BLUETOOTH ESC/POS (58MM) ====================
+    // ==================== WEB BLUETOOTH, RAWBT & SERIAL ESC/POS (58MM) ====================
     const BT_PRINTER_SERVICES = [
       "000018f0-0000-1000-8000-00805f9b34fb",
       "49535343-fe7d-4ae5-8fa9-9fafd205e455",
       "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
       "0000ff00-0000-1000-8000-00805f9b34fb",
-      "0000fee7-0000-1000-8000-00805f9b34fb"
+      "0000ffe0-0000-1000-8000-00805f9b34fb",
+      "0000fee7-0000-1000-8000-00805f9b34fb",
+      "0000ae30-0000-1000-8000-00805f9b34fb",
+      "0000ff12-0000-1000-8000-00805f9b34fb",
+      "38eb4a80-c570-11e3-9507-0002a5d5c51b"
     ];
+
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
     async function connectBluetoothPrinter() {
       if (!navigator.bluetooth) {
@@ -1288,12 +1313,84 @@
           } else {
             await char.writeValue(slice);
           }
+          await sleep(20);
         }
         showToast("Struk berhasil dikirim ke printer Bluetooth!");
       } catch (err) {
         showToast(err.message || "Gagal mencetak ke printer Bluetooth.", "error");
       } finally {
         state.btPrinter.printing = false;
+        render();
+      }
+    }
+
+    function uint8ToBase64(bytes) {
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    function printRawBtReceipt() {
+      if (!state.receiptModal) return;
+      const bytes = buildEscPosBytes(state.receiptModal);
+      const b64 = uint8ToBase64(bytes);
+      window.location.href = "rawbt:base64," + b64;
+      showToast("Mengirim struk ke aplikasi RawBT...");
+    }
+
+    async function connectSerialPrinter() {
+      if (!("serial" in navigator)) {
+        showToast("Browser tidak mendukung Web Serial. Gunakan Chrome/Edge di PC.", "error");
+        return false;
+      }
+      state.serialPrinter.connecting = true;
+      render();
+      try {
+        const port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+        state.serialPrinter.port = port;
+        showToast("Port printer Serial/USB terhubung.");
+        return true;
+      } catch (err) {
+        if (err.name !== "NotFoundError") {
+          showToast(err.message || "Gagal membuka port Serial.", "error");
+        }
+        return false;
+      } finally {
+        state.serialPrinter.connecting = false;
+        render();
+      }
+    }
+
+    async function disconnectSerialPrinter() {
+      try {
+        if (state.serialPrinter.port) await state.serialPrinter.port.close();
+      } catch (_) {}
+      state.serialPrinter.port = null;
+      showToast("Port Serial diputus.");
+      render();
+    }
+
+    async function printSerialReceipt() {
+      if (!state.receiptModal) return;
+      if (!state.serialPrinter.port) {
+        const ok = await connectSerialPrinter();
+        if (!ok) return;
+      }
+      state.serialPrinter.printing = true;
+      render();
+      try {
+        const bytes = buildEscPosBytes(state.receiptModal);
+        const writer = state.serialPrinter.port.writable.getWriter();
+        await writer.write(bytes);
+        writer.releaseLock();
+        showToast("Struk berhasil dikirim ke printer Serial/USB!");
+      } catch (err) {
+        showToast(err.message || "Gagal mencetak ke port Serial.", "error");
+      } finally {
+        state.serialPrinter.printing = false;
         render();
       }
     }
