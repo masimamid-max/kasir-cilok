@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kasir Cilok — POS & CRM UMKM</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Pengaturan khusus cetak printer thermal 58mm (Mobile & PC) */
+    #print-area { display: none; }
+    @media print {
+      @page { margin: 0; size: 58mm auto; }
+      body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+      #app, #toast-container, #confirm-modal { display: none !important; }
+      #print-area {
+        display: block !important;
+        width: 58mm !important;
+        padding: 3mm !important;
+        margin: 0 !important;
+        font-family: 'Courier New', monospace !important;
+        font-size: 11px !important;
+        color: #000 !important;
+        background: #fff !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased min-h-screen w-full">
+
+  <!-- Container utama selebar HP di tengah layar tanpa sudut membulat/bayangan bingkai -->
+  <div id="app" class="w-full max-w-md mx-auto min-h-screen bg-white flex flex-col relative">
+    <!-- Konten dirender oleh JavaScript -->
+  </div>
+
+  <!-- Area khusus cetak thermal (tersembunyi di layar, tampil saat print) -->
+  <div id="print-area" class="hidden"></div>
+
+  <!-- Toast Notifikasi -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-xs px-4 pointer-events-none flex flex-col gap-2 no-print"></div>
+
+  <!-- Modal Konfirmasi Kustom -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 bg-slate-900/50 hidden items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl w-full max-w-xs p-5 shadow-xl">
+      <h3 id="confirm-title" class="text-base font-semibold text-slate-900">Konfirmasi</h3>
+      <p id="confirm-message" class="text-sm text-slate-600 mt-1.5">Apakah kamu yakin?</p>
+      <div class="flex justify-end gap-2 mt-5">
+        <button id="confirm-cancel" class="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Batal</button>
+        <button id="confirm-ok" class="px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const APP_NAME = "Kasir Cilok"; // GANTI: APP_NAME (nama aplikasi)
+    const APP_URL = "URL_GAS_KAMU_DISINI"; // GANTI: APP_URL (Web App URL dari Apps Script)
+    const PREVIEW_MODE = true; // GANTI: PREVIEW_MODE (true = data contoh, false = data asli)
+
+    /* @kontrak:mulai */
+    const KONTRAK = {
+      "app": "kasir-cilok",
+      "version": "1.0",
+      "roles": ["admin", "kasir"],
+      "schema": {
+        "Users": {
+          "id": "id",
+          "username": "text!",
+          "password": "password",
+          "nama": "text!",
+          "role": "enum:admin|kasir!",
+          "aktif": "bool",
+          "createdAt": "datetime"
+        },
+        "Produk": {
+          "id": "id",
+          "namaProduk": "text!",
+          "kategori": "text!",
+          "harga": "number!",
+          "aktif": "bool",
+          "createdAt": "datetime"
+        },
+        "Pelanggan": {
+          "id": "id",
+          "nama": "text!",
+          "noHp": "text",
+          "createdAt": "datetime"
+        },
+        "Penjualan": {
+          "id": "id",
+          "tanggal": "date!",
+          "namaProduk": "text!",
+          "kategori": "text!",
+          "jumlah": "number!",
+          "hargaSatuan": "number!",
+          "metodeBayar": "enum:Tunai|QRIS|Transfer!",
+          "pelangganId": "text",
+          "userId": "text",
+          "createdAt": "datetime"
+        },
+        "CatatanShift": {
+          "id": "id",
+          "tanggal": "date!",
+          "shift": "enum:Pagi|Siang|Malam!",
+          "kasAwal": "number!",
+          "catatan": "text!",
+          "userId": "text",
+          "createdAt": "datetime"
+        }
+      },
+      "baca": {
+        "Users": ["admin"],
+        "Produk": ["admin", "kasir"],
+        "Pelanggan": ["admin", "kasir"],
+        "Penjualan": ["admin", "kasir"],
+        "CatatanShift": ["admin", "kasir"]
+      },
+      "actions": {
+        "login": { "roles": ["publik"], "data": ["username", "password"] },
+        "logout": { "roles": ["admin", "kasir"], "data": [] },
+        "changePassword": { "roles": ["admin", "kasir"], "data": ["passwordLama", "passwordBaru"] },
+        "getInitialData": { "roles": ["admin", "kasir"], "data": [] },
+        "createUsers": { "roles": ["admin"], "data": ["username", "password", "nama", "role", "aktif"] },
+        "updateUsers": { "roles": ["admin"], "data": ["id", "username", "password", "nama", "role", "aktif"] },
+        "createProduk": { "roles": ["admin"], "data": ["namaProduk", "kategori", "harga", "aktif"] },
+        "updateProduk": { "roles": ["admin"], "data": ["id", "namaProduk", "kategori", "harga", "aktif"] },
+        "deleteProduk": { "roles": ["admin"], "data": ["id"] },
+        "createPelanggan": { "roles": ["admin", "kasir"], "data": ["nama", "noHp"] },
+        "updatePelanggan": { "roles": ["admin", "kasir"], "data": ["id", "nama", "noHp"] },
+        "deletePelanggan": { "roles": ["admin"], "data": ["id"] },
+        "createPenjualan": { "roles": ["admin", "kasir"], "data": ["tanggal", "namaProduk", "kategori", "jumlah", "hargaSatuan", "metodeBayar", "pelangganId"] },
+        "updatePenjualan": { "roles": ["admin", "kasir"], "data": ["id", "tanggal", "namaProduk", "kategori", "jumlah", "hargaSatuan", "metodeBayar", "pelangganId"] },
+        "deletePenjualan": { "roles": ["admin"], "data": ["id"] },
+        "createCatatanShift": { "roles": ["admin", "kasir"], "data": ["tanggal", "shift", "kasAwal", "catatan"] },
+        "updateCatatanShift": { "roles": ["admin", "kasir"], "data": ["id", "tanggal", "shift", "kasAwal", "catatan"] },
+        "deleteCatatanShift": { "roles": ["admin"], "data": ["id"] }
+      }
+    };
+    /* @kontrak:selesai */
+
+    // ==================== STATE & KONSTANTA ====================
+    const TOKEN_KEY = "kasircilok_token";
+    const todayStr = () => new Date().toLocaleDateString("sv-SE");
+    const daysAgoStr = (days) => {
+      const d = new Date();
+      d.setDate(d.getDate() - days);
+      return d.toLocaleDateString("sv-SE");
+    };
+
+    const state = {
+      user: null,
+      token: localStorage.getItem(TOKEN_KEY) || "",
+      activeTab: "pos", // pos | ringkasan | pelanggan | shift | menu
+      loading: false,
+      submitting: false,
+      filterTanggal: todayStr(),
+      filterKategoriPos: "Semua",
+      searchPelanggan: "",
+      // Keranjang POS
+      cart: [], // [{ produkId, namaProduk, kategori, hargaSatuan, jumlah }]
+      posPelangganId: "",
+      posPelangganQuery: "",
+      posPelangganNama: "",
+      posPelangganHp: "",
+      posMetodeBayar: "Tunai",
+      // Modal
+      modalForm: null,
+      receiptModal: null, // { items, total, metodeBayar, pelangganNama, pelangganHp, tanggal, waktu, kasir }
+      btPrinter: {
+        device: null,
+        characteristic: null,
+        name: "",
+        connecting: false,
+        printing: false
+      },
+      data: {
+        Users: [],
+        Produk: [],
+        Pelanggan: [],
+        Penjualan: [],
+        CatatanShift: []
+      }
+    };
+
+    // ==================== DATA CONTOH (PREVIEW_MODE) ====================
+    const mockDb = {
+      Users: [
+        { id: "u1", username: "admin", password: "123", nama: "Owner Cilok", role: "admin", aktif: true, createdAt: new Date().toISOString() },
+        { id: "u2", username: "kasir1", password: "123", nama: "Sari (Kasir)", role: "kasir", aktif: true, createdAt: new Date().toISOString() }
+      ],
+      Produk: [
+        { id: "p1", namaProduk: "Cilok Kuah Pedas", kategori: "Cilok Kuah", harga: 10000, aktif: true, createdAt: new Date().toISOString() },
+        { id: "p2", namaProduk: "Ca Cilok Original", kategori: "Ca Cilok", harga: 8000, aktif: true, createdAt: new Date().toISOString() },
+        { id: "p3", namaProduk: "Cilok Bakar Kacang", kategori: "Cilok Bakar", harga: 12000, aktif: true, createdAt: new Date().toISOString() },
+        { id: "p4", namaProduk: "Cilok Isi Telur Puyuh", kategori: "Cilok Kuah", harga: 13000, aktif: true, createdAt: new Date().toISOString() },
+        { id: "p5", namaProduk: "Es Teh Manis", kategori: "Minuman", harga: 4000, aktif: true, createdAt: new Date().toISOString() }
+      ],
+      Pelanggan: [
+        { id: "c1", nama: "Mbak Rina", noHp: "081234567890", createdAt: new Date().toISOString() },
+        { id: "c2", nama: "Mas Dimas", noHp: "085678901234", createdAt: new Date().toISOString() },
+        { id: "c3", nama: "Ibu Dewi", noHp: "087712345678", createdAt: new Date().toISOString() }
+      ],
+      Penjualan: [
+        { id: "j1", tanggal: todayStr(), namaProduk: "Cilok Kuah Pedas", kategori: "Cilok Kuah", jumlah: 3, hargaSatuan: 10000, metodeBayar: "QRIS", pelangganId: "c1", userId: "u2", createdAt: new Date().toISOString() },
+        { id: "j2", tanggal: todayStr(), namaProduk: "Ca Cilok Original", kategori: "Ca Cilok", jumlah: 2, hargaSatuan: 8000, metodeBayar: "Tunai", pelangganId: "c1", userId: "u2", createdAt: new Date().toISOString() },
+        { id: "j3", tanggal: daysAgoStr(2), namaProduk: "Cilok Bakar Kacang", kategori: "Cilok Bakar", jumlah: 4, hargaSatuan: 12000, metodeBayar: "Tunai", pelangganId: "c2", userId: "u1", createdAt: new Date().toISOString() },
+        { id: "j4", tanggal: daysAgoStr(10), namaProduk: "Cilok Isi Telur Puyuh", kategori: "Cilok Kuah", jumlah: 1, hargaSatuan: 13000, metodeBayar: "Transfer", pelangganId: "c3", userId: "u2", createdAt: new Date().toISOString() }
+      ],
+      CatatanShift: [
+        { id: "s1", tanggal: todayStr(), shift: "Pagi", kasAwal: 150000, catatan: "Adonan cilok baru matang, bumbu kacang aman.", userId: "u2", createdAt: new Date().toISOString() }
+      ]
+    };
+
+    // ==================== API LAYER ====================
+    async function api(action, data = {}) {
+      if (PREVIEW_MODE) return mockApi(action, data);
+
+      const res = await fetch(APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action, token: state.token, data })
+      });
+      const json = await res.json();
+      if (json.status === "error") {
+        if (json.code === "SESSION_EXPIRED") {
+          state.token = "";
+          state.user = null;
+          localStorage.removeItem(TOKEN_KEY);
+          render();
+          showToast("Sesi berakhir, silakan login kembali.", "error");
+          throw new Error(json.message || "SESSION_EXPIRED");
+        }
+        throw new Error(json.message || "Terjadi kesalahan pada server.");
+      }
+      return json.data;
+    }
+
+    function mockApi(action, data) {
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          try {
+            if (action === "login") {
+              const user = mockDb.Users.find(u => u.username === data.username && u.password === data.password && u.aktif);
+              if (!user) return reject(new Error("Username atau password salah, atau akun nonaktif."));
+              return resolve({ token: "mock-token-" + user.id, user: { id: user.id, username: user.username, nama: user.nama, role: user.role } });
+            }
+            if (action === "logout") return resolve({ ok: true });
+
+            const currentUserId = state.token.replace("mock-token-", "");
+            const currentUser = mockDb.Users.find(u => u.id === currentUserId);
+            if (!currentUser) return reject(new Error("Sesi tidak valid."));
+
+            if (action === "changePassword") {
+              if (currentUser.password !== data.passwordLama) return reject(new Error("Password lama tidak sesuai."));
+              currentUser.password = data.passwordBaru;
+              return resolve({ ok: true });
+            }
+
+            if (action === "getInitialData") {
+              const isAdmin = currentUser.role === "admin";
+              return resolve({
+                Users: isAdmin ? [...mockDb.Users] : [],
+                Produk: [...mockDb.Produk],
+                Pelanggan: [...mockDb.Pelanggan],
+                Penjualan: isAdmin ? [...mockDb.Penjualan] : mockDb.Penjualan.filter(p => p.userId === currentUser.id),
+                CatatanShift: isAdmin ? [...mockDb.CatatanShift] : mockDb.CatatanShift.filter(s => s.userId === currentUser.id)
+              });
+            }
+
+            const matchCreate = action.match(/^create(.+)$/);
+            if (matchCreate) {
+              const sheet = matchCreate[1];
+              const newItem = { id: sheet.toLowerCase().slice(0, 2) + Date.now() + Math.floor(Math.random() * 100), ...data, createdAt: new Date().toISOString() };
+              if (sheet === "Penjualan" || sheet === "CatatanShift") newItem.userId = currentUser.id;
+              mockDb[sheet].unshift(newItem);
+              return resolve(newItem);
+            }
+
+            const matchUpdate = action.match(/^update(.+)$/);
+            if (matchUpdate) {
+              const sheet = matchUpdate[1];
+              const idx = mockDb[sheet].findIndex(item => item.id === data.id);
+              if (idx === -1) return reject(new Error("Data tidak ditemukan."));
+              const nextItem = { ...mockDb[sheet][idx], ...data };
+              if (sheet === "Users" && !data.password) {
+                nextItem.password = mockDb[sheet][idx].password;
+              }
+              mockDb[sheet][idx] = nextItem;
+              return resolve(mockDb[sheet][idx]);
+            }
+
+            const matchDelete = action.match(/^delete(.+)$/);
+            if (matchDelete) {
+              const sheet = matchDelete[1];
+              mockDb[sheet] = mockDb[sheet].filter(item => item.id !== data.id);
+              return resolve({ id: data.id });
+            }
+
+            reject(new Error("Action tidak dikenal: " + action));
+          } catch (e) {
+            reject(e);
+          }
+        }, 150);
+      });
+    }
+
+    // ==================== HELPER & FORMATTER ====================
+    function formatRupiah(angka) {
+      return "Rp " + Number(angka || 0).toLocaleString("id-ID");
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showToast(message, type = "success") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      const bg = type === "error" ? "bg-rose-600" : "bg-emerald-600";
+      toast.className = `${bg} text-white text-sm font-medium px-4 py-3 rounded-xl shadow-lg transition-all duration-300 opacity-0 translate-y-2`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      requestAnimationFrame(() => toast.classList.remove("opacity-0", "translate-y-2"));
+      setTimeout(() => {
+        toast.classList.add("opacity-0", "-translate-y-2");
+        setTimeout(() => toast.remove(), 300);
+      }, 2600);
+    }
+
+    function askConfirm(title, message) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById("confirm-modal");
+        document.getElementById("confirm-title").textContent = title;
+        document.getElementById("confirm-message").textContent = message;
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+        const cleanup = (res) => {
+          modal.classList.add("hidden");
+          modal.classList.remove("flex");
+          resolve(res);
+        };
+        document.getElementById("confirm-cancel").onclick = () => cleanup(false);
+        document.getElementById("confirm-ok").onclick = () => cleanup(true);
+      });
+    }
+
+    // ==================== DATA & AUTH ACTIONS ====================
+    async function loadInitialData() {
+      state.loading = true;
+      render();
+      try {
+        const res = await api("getInitialData");
+        state.data.Users = res.Users || [];
+        state.data.Produk = res.Produk || [];
+        state.data.Pelanggan = res.Pelanggan || [];
+        state.data.Penjualan = res.Penjualan || [];
+        state.data.CatatanShift = res.CatatanShift || [];
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        state.loading = false;
+        render();
+      }
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const username = e.target.username.value.trim();
+      const password = e.target.password.value;
+      if (!username || !password) return showToast("Username dan password wajib diisi.", "error");
+
+      state.submitting = true;
+      render();
+      try {
+        const res = await api("login", { username, password });
+        state.token = res.token;
+        state.user = res.user;
+        localStorage.setItem(TOKEN_KEY, res.token);
+        state.activeTab = "pos";
+        showToast(`Selamat datang, ${res.user.nama}!`);
+        await loadInitialData();
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        state.submitting = false;
+        render();
+      }
+    }
+
+    async function handleLogout() {
+      const ok = await askConfirm("Keluar Aplikasi", "Yakin ingin keluar dari akun ini?");
+      if (!ok) return;
+      try { await api("logout"); } catch (_) {}
+      state.token = "";
+      state.user = null;
+      localStorage.removeItem(TOKEN_KEY);
+      render();
+    }
+
+    // ==================== LOGIKA POS & KERANJANG ====================
+    function addToCart(produkId) {
+      const p = state.data.Produk.find(x => x.id === produkId);
+      if (!p) return;
+      const existing = state.cart.find(c => c.produkId === produkId);
+      if (existing) {
+        existing.jumlah += 1;
+      } else {
+        state.cart.push({
+          produkId: p.id,
+          namaProduk: p.namaProduk,
+          kategori: p.kategori,
+          hargaSatuan: Number(p.harga),
+          jumlah: 1
+        });
+      }
+      render();
+    }
+
+    function updateCartQty(produkId, delta) {
+      const idx = state.cart.findIndex(c => c.produkId === produkId);
+      if (idx === -1) return;
+      state.cart[idx].jumlah += delta;
+      if (state.cart[idx].jumlah <= 0) {
+        state.cart.splice(idx, 1);
+      }
+      render();
+    }
+
+    async function checkoutPos() {
+      if (state.cart.length === 0) return showToast("Keranjang masih kosong.", "error");
+      state.submitting = true;
+      render();
+
+      const tanggal = todayStr();
+      const waktu = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+
+      try {
+        let finalPelangganId = state.posPelangganId;
+        let pelangganNama = "Pelanggan Umum";
+        let pelangganHp = "";
+
+        // Jika belum pilih dari daftar, cek apakah kasir mengisi Nama / No. HP baru
+        if (!finalPelangganId && (state.posPelangganNama.trim() || state.posPelangganHp.trim())) {
+          const cleanHp = state.posPelangganHp.replace(/\D/g, "");
+          const existing = cleanHp
+            ? state.data.Pelanggan.find(c => (c.noHp || "").replace(/\D/g, "") === cleanHp)
+            : null;
+
+          if (existing) {
+            finalPelangganId = existing.id;
+            pelangganNama = existing.nama;
+            pelangganHp = existing.noHp || "";
+          } else {
+            const newPel = await api("createPelanggan", {
+              nama: state.posPelangganNama.trim() || "Pelanggan " + cleanHp,
+              noHp: state.posPelangganHp.trim()
+            });
+            state.data.Pelanggan.unshift(newPel);
+            finalPelangganId = newPel.id;
+            pelangganNama = newPel.nama;
+            pelangganHp = newPel.noHp || "";
+          }
+        } else if (finalPelangganId) {
+          const pel = state.data.Pelanggan.find(c => c.id === finalPelangganId);
+          if (pel) {
+            pelangganNama = pel.nama;
+            pelangganHp = pel.noHp || "";
+          }
+        }
+
+        const soldItems = state.cart.map(item => ({ ...item }));
+        for (const item of soldItems) {
+          const saved = await api("createPenjualan", {
+            tanggal,
+            namaProduk: item.namaProduk,
+            kategori: item.kategori,
+            jumlah: item.jumlah,
+            hargaSatuan: item.hargaSatuan,
+            metodeBayar: state.posMetodeBayar,
+            pelangganId: finalPelangganId || ""
+          });
+          state.data.Penjualan.unshift(saved);
+        }
+
+        const total = soldItems.reduce((sum, i) => sum + (i.jumlah * i.hargaSatuan), 0);
+        state.receiptModal = {
+          items: soldItems,
+          total,
+          metodeBayar: state.posMetodeBayar,
+          pelangganNama,
+          pelangganHp,
+          tanggal,
+          waktu,
+          kasir: state.user.nama
+        };
+        state.cart = [];
+        state.posPelangganId = "";
+        state.posPelangganQuery = "";
+        state.posPelangganNama = "";
+        state.posPelangganHp = "";
+        showToast("Transaksi berhasil disimpan!");
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        state.submitting = false;
+        render();
+      }
+    }
+
+    // ==================== KALKULASI RINGKASAN & RFM ====================
+    function getRingkasanHarian(tanggal) {
+      const list = state.data.Penjualan.filter(p => p.tanggal === tanggal);
+      let totalOmzet = 0, totalItem = 0;
+      const byProduk = {}, byMetode = { Tunai: 0, QRIS: 0, Transfer: 0 };
+
+      list.forEach(p => {
+        const sub = Number(p.jumlah) * Number(p.hargaSatuan);
+        totalOmzet += sub;
+        totalItem += Number(p.jumlah);
+        if (!byProduk[p.namaProduk]) byProduk[p.namaProduk] = { nama: p.namaProduk, qty: 0, omzet: 0 };
+        byProduk[p.namaProduk].qty += Number(p.jumlah);
+        byProduk[p.namaProduk].omzet += sub;
+        if (byMetode[p.metodeBayar] !== undefined) byMetode[p.metodeBayar] += sub;
+      });
+
+      return {
+        totalOmzet,
+        totalTransaksi: list.length,
+        totalItem,
+        produkTerlaris: Object.values(byProduk).sort((a, b) => b.qty - a.qty).slice(0, 5),
+        byMetode
+      };
+    }
+
+    function getRfmPelanggan() {
+      const today = new Date(todayStr());
+      return state.data.Pelanggan.map(c => {
+        const trx = state.data.Penjualan.filter(p => p.pelangganId === c.id);
+        const frequency = trx.length;
+        const monetary = trx.reduce((s, p) => s + (Number(p.jumlah) * Number(p.hargaSatuan)), 0);
+        let recencyDays = null;
+        if (trx.length > 0) {
+          const latestDate = trx.map(t => t.tanggal).sort().reverse()[0];
+          recencyDays = Math.max(0, Math.round((today - new Date(latestDate)) / (1000 * 60 * 60 * 24)));
+        }
+        let segmen = "Baru";
+        if (frequency >= 3 && monetary >= 50000) segmen = "Setia";
+        else if (recencyDays !== null && recencyDays > 7) segmen = "Jarang";
+
+        return { ...c, recencyDays, frequency, monetary, segmen };
+      }).sort((a, b) => b.monetary - a.monetary);
+    }
+
+    // ==================== RENDER UTAMA ====================
+    function render() {
+      const app = document.getElementById("app");
+      if (!state.user) {
+        app.innerHTML = renderLogin();
+        document.getElementById("login-form")?.addEventListener("submit", handleLogin);
+        return;
+      }
+
+      app.innerHTML = `
+        <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-5 py-3.5 flex items-center justify-between no-print">
+          <div>
+            <h1 class="text-lg font-bold text-slate-900 tracking-tight">${escapeHtml(APP_NAME)}</h1>
+            <p class="text-xs text-slate-500">${escapeHtml(state.user.nama)} • <span class="capitalize font-medium text-emerald-600">${escapeHtml(state.user.role)}</span></p>
+          </div>
+          <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">${todayStr()}</span>
+        </header>
+
+        <main class="flex-1 overflow-y-auto px-5 py-4 pb-24 bg-slate-50/60 no-print">
+          ${state.loading ? renderLoading() : renderActiveTab()}
+        </main>
+
+        <nav class="sticky bottom-0 z-30 bg-white border-t border-slate-200 px-2 py-2 grid grid-cols-5 gap-1 no-print">
+          ${renderNavBtn("pos", "Kasir", "M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z")}
+          ${renderNavBtn("ringkasan", "Omzet", "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z")}
+          ${renderNavBtn("pelanggan", "CRM", "M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z")}
+          ${renderNavBtn("shift", "Shift", "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z")}
+          ${renderNavBtn("menu", "Menu", "M4 6h16M4 12h16M4 18h16")}
+        </nav>
+
+        ${state.modalForm ? renderModalForm() : ""}
+        ${state.receiptModal ? renderReceiptModal() : ""}
+      `;
+    }
+
+    function renderNavBtn(tab, label, svgPath) {
+      const active = state.activeTab === tab;
+      return `
+        <button onclick="switchTab('${tab}')" class="flex flex-col items-center justify-center py-1.5 rounded-xl transition ${active ? 'text-emerald-600 bg-emerald-50/70' : 'text-slate-400 hover:text-slate-600'}">
+          <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="${svgPath}"></path>
+          </svg>
+          <span class="text-[11px] font-medium">${label}</span>
+        </button>
+      `;
+    }
+
+    function renderLoading() {
+      return `
+        <div class="flex flex-col items-center justify-center py-20 text-slate-400">
+          <div class="w-8 h-8 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin mb-3"></div>
+          <p class="text-sm">Memuat data...</p>
+        </div>
+      `;
+    }
+
+    function renderLogin() {
+      return `
+        <div class="flex-1 flex flex-col justify-center px-6 py-12 bg-white">
+          <div class="mb-8 text-center">
+            <div class="w-14 h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md text-2xl font-bold">🍡</div>
+            <h1 class="text-2xl font-bold text-slate-900">${escapeHtml(APP_NAME)}</h1>
+            <p class="text-sm text-slate-500 mt-1">POS, Cetak Struk Thermal & CRM Pelanggan</p>
+          </div>
+          <form id="login-form" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Username</label>
+              <input type="text" name="username" required placeholder="Contoh: admin" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Password</label>
+              <input type="password" name="password" required placeholder="Masukkan password" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
+            </div>
+            <button type="submit" ${state.submitting ? "disabled" : ""} class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3.5 rounded-xl transition shadow-sm disabled:opacity-60">
+              ${state.submitting ? "Memproses..." : "Masuk"}
+            </button>
+          </form>
+          ${PREVIEW_MODE ? `
+            <div class="mt-6 p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600">
+              <p class="font-semibold text-slate-700 mb-1">Akun Demo (Preview):</p>
+              <p>• Owner: <b>admin</b> / <b>123</b></p>
+              <p>• Kasir: <b>kasir1</b> / <b>123</b></p>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function renderActiveTab() {
+      switch (state.activeTab) {
+        case "pos": return renderTabPos();
+        case "ringkasan": return renderTabRingkasan();
+        case "pelanggan": return renderTabPelanggan();
+        case "shift": return renderTabShift();
+        case "menu": return renderTabMenu();
+        default: return renderTabPos();
+      }
+    }
+
+    // ==================== TAB 1: KASIR (POS) ====================
+    function buildPosPelangganMatchesHtml() {
+      const q = state.posPelangganQuery.trim().toLowerCase();
+      if (!q) return "";
+      const matches = state.data.Pelanggan
+        .filter(c => c.nama.toLowerCase().includes(q) || (c.noHp || "").includes(q))
+        .slice(0, 3);
+      if (matches.length === 0) return "";
+      return `<div class="space-y-1">${matches.map(m => `
+        <button type="button" onclick="selectPosPelanggan('${m.id}')" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 flex justify-between items-center text-xs">
+          <span class="font-semibold text-slate-800">${escapeHtml(m.nama)}</span>
+          <span class="text-slate-500">${escapeHtml(m.noHp || "-")}</span>
+        </button>
+      `).join("")}</div>`;
+    }
+
+    function renderTabPos() {
+      const produkAktif = state.data.Produk.filter(p => p.aktif);
+      const kategoris = ["Semua", ...new Set(produkAktif.map(p => p.kategori))];
+      const filteredProduk = produkAktif.filter(p => state.filterKategoriPos === "Semua" || p.kategori === state.filterKategoriPos);
+      const totalCart = state.cart.reduce((s, i) => s + (i.jumlah * i.hargaSatuan), 0);
+      const selectedPelanggan = state.posPelangganId
+        ? state.data.Pelanggan.find(c => c.id === state.posPelangganId)
+        : null;
+
+      return `
+        <div class="space-y-4">
+          <!-- Filter Kategori -->
+          <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+            ${kategoris.map(k => `
+              <button onclick="setFilterKategoriPos('${escapeHtml(k)}')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${state.filterKategoriPos === k ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">${escapeHtml(k)}</button>
+            `).join("")}
+          </div>
+
+          <!-- Grid Menu Cilok -->
+          <div class="grid grid-cols-2 gap-2.5">
+            ${filteredProduk.map(p => `
+              <button onclick="addToCart('${p.id}')" class="bg-white p-3.5 rounded-2xl border border-slate-200/80 text-left hover:border-emerald-500 active:scale-95 transition">
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${escapeHtml(p.kategori)}</span>
+                <h4 class="text-sm font-bold text-slate-900 mt-1.5 line-clamp-2">${escapeHtml(p.namaProduk)}</h4>
+                <p class="text-xs font-bold text-emerald-600 mt-1">${formatRupiah(p.harga)}</p>
+              </button>
+            `).join("")}
+          </div>
+
+          <!-- Keranjang & Pembayaran -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900">Keranjang Pesanan</h3>
+              ${state.cart.length > 0 ? `<button onclick="clearCart()" class="text-xs text-rose-500 font-medium">Kosongkan</button>` : ""}
+            </div>
+
+            ${state.cart.length === 0 ? `<p class="text-xs text-slate-400 py-3 text-center">Ketuk menu cilok di atas untuk menambahkan.</p>` : `
+              <div class="space-y-2.5 divide-y divide-slate-100">
+                ${state.cart.map(c => `
+                  <div class="pt-2 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(c.namaProduk)}</p>
+                      <p class="text-xs text-slate-500">${formatRupiah(c.hargaSatuan)}</p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <button onclick="updateCartQty('${c.produkId}', -1)" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 font-bold">-</button>
+                      <span class="text-sm font-bold w-5 text-center">${c.jumlah}</span>
+                      <button onclick="updateCartQty('${c.produkId}', 1)" class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 font-bold">+</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+
+              <div class="pt-3 border-t border-slate-100 space-y-2.5">
+                <!-- Pilihan / Input Cepat Pelanggan -->
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <label class="text-[11px] font-semibold text-slate-600">Pelanggan (untuk Struk & RFM)</label>
+                    ${state.posPelangganId ? `<button onclick="clearPosPelanggan()" class="text-[11px] text-rose-500 font-semibold">Ganti</button>` : ""}
+                  </div>
+
+                  ${state.posPelangganId ? `
+                    <div class="flex items-center justify-between bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                      <span class="text-xs font-bold text-emerald-800">${escapeHtml(selectedPelanggan?.nama || "Terpilih")}</span>
+                      <span class="text-[11px] text-emerald-600">${escapeHtml(selectedPelanggan?.noHp || "")}</span>
+                    </div>
+                  ` : `
+                    <input id="pos-pelanggan-search" type="text" value="${escapeHtml(state.posPelangganQuery)}" oninput="onSearchPosPelanggan(this.value)" placeholder="Cari nama atau ketik No. HP..." class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs bg-white">
+                    <div id="pos-pelanggan-results">${buildPosPelangganMatchesHtml()}</div>
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                      <input type="text" value="${escapeHtml(state.posPelangganNama)}" oninput="state.posPelangganNama = this.value" placeholder="Nama baru (opsional)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
+                      <input type="text" value="${escapeHtml(state.posPelangganHp)}" oninput="state.posPelangganHp = this.value" placeholder="No. HP (opsional)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
+                    </div>
+                  `}
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-500 mb-1">Metode Bayar</label>
+                  <select onchange="state.posMetodeBayar = this.value" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50">
+                    ${["Tunai", "QRIS", "Transfer"].map(m => `<option value="${m}" ${state.posMetodeBayar === m ? "selected" : ""}>${m}</option>`).join("")}
+                  </select>
+                </div>
+
+                <div class="flex items-center justify-between pt-1">
+                  <span class="text-xs font-semibold text-slate-500">Total Bayar</span>
+                  <span class="text-lg font-bold text-emerald-700">${formatRupiah(totalCart)}</span>
+                </div>
+
+                <button onclick="checkoutPos()" ${state.submitting ? "disabled" : ""} class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl transition shadow-sm disabled:opacity-60">
+                  ${state.submitting ? "Memproses..." : "Bayar & Cetak Struk"}
+                </button>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== TAB 2: RINGKASAN OMZET ====================
+    function renderTabRingkasan() {
+      const r = getRingkasanHarian(state.filterTanggal);
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200/80">
+            <span class="text-xs font-semibold text-slate-500">Tanggal Laporan</span>
+            <input type="date" value="${state.filterTanggal}" onchange="state.filterTanggal = this.value; render();" class="text-sm font-semibold text-slate-800 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+          </div>
+
+          <div class="bg-emerald-600 text-white p-5 rounded-2xl shadow-sm">
+            <p class="text-xs font-medium text-emerald-100">Total Omzet Harian</p>
+            <h2 class="text-3xl font-bold mt-1 tracking-tight">${formatRupiah(r.totalOmzet)}</h2>
+            <div class="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-emerald-500/50">
+              <div><p class="text-[11px] text-emerald-100">Item Baris</p><p class="text-base font-semibold">${r.totalTransaksi}</p></div>
+              <div><p class="text-[11px] text-emerald-100">Porsi Terjual</p><p class="text-base font-semibold">${r.totalItem} porsi</p></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5">
+            ${["Tunai", "QRIS", "Transfer"].map(m => `
+              <div class="bg-white p-3 rounded-2xl border border-slate-200/80">
+                <p class="text-[11px] font-medium text-slate-500">${m}</p>
+                <p class="text-sm font-bold text-slate-800 mt-0.5 truncate">${formatRupiah(r.byMetode[m])}</p>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
+            <h3 class="text-sm font-bold text-slate-900 mb-3">Menu Cilok Terlaris</h3>
+            ${r.produkTerlaris.length === 0 ? `<p class="text-xs text-slate-400 py-4 text-center">Belum ada penjualan pada tanggal ini.</p>` : `
+              <div class="space-y-3">
+                ${r.produkTerlaris.map((p, idx) => `
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <span class="w-6 h-6 rounded-full ${idx === 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'} text-xs font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+                      <div class="truncate">
+                        <p class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(p.nama)}</p>
+                        <p class="text-xs text-slate-500">${p.qty} porsi</p>
+                      </div>
+                    </div>
+                    <span class="text-sm font-bold text-slate-900 shrink-0">${formatRupiah(p.omzet)}</span>
+                  </div>
+                `).join("")}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== TAB 3: CRM & RFM PELANGGAN ====================
+    function buildPelangganListHtml() {
+      const q = state.searchPelanggan.trim().toLowerCase();
+      const list = getRfmPelanggan().filter(c => !q || c.nama.toLowerCase().includes(q) || (c.noHp || "").includes(q));
+      if (list.length === 0) {
+        return `<p class="text-xs text-slate-400 text-center py-8">Belum ada data pelanggan.</p>`;
+      }
+      return `
+        <div class="space-y-2.5">
+          ${list.map(c => `
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
+              <div class="flex items-start justify-between">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h4 class="text-sm font-bold text-slate-900">${escapeHtml(c.nama)}</h4>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${c.segmen === 'Setia' ? 'bg-emerald-100 text-emerald-700' : c.segmen === 'Jarang' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}">${c.segmen}</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(c.noHp || "Tanpa No. HP")}</p>
+                </div>
+                <button onclick="openModal('pelanggan', 'edit', '${c.id}')" class="text-xs text-slate-500 hover:text-emerald-600 font-medium">Edit</button>
+              </div>
+              <div class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-slate-100 text-center">
+                <div>
+                  <p class="text-[10px] text-slate-400">Recency</p>
+                  <p class="text-xs font-bold text-slate-800">${c.recencyDays === null ? "-" : c.recencyDays + " hr lalu"}</p>
+                </div>
+                <div>
+                  <p class="text-[10px] text-slate-400">Frequency</p>
+                  <p class="text-xs font-bold text-slate-800">${c.frequency}x beli</p>
+                </div>
+                <div>
+                  <p class="text-[10px] text-slate-400">Monetary</p>
+                  <p class="text-xs font-bold text-emerald-700">${formatRupiah(c.monetary)}</p>
+                </div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function renderTabPelanggan() {
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">CRM & RFM Pelanggan</h2>
+            <button onclick="openModal('pelanggan', 'create')" class="bg-emerald-600 text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Pelanggan</button>
+          </div>
+
+          <input id="crm-pelanggan-search" type="text" value="${escapeHtml(state.searchPelanggan)}" oninput="onSearchCrmPelanggan(this.value)" placeholder="Cari nama atau No. HP pelanggan..." class="w-full px-4 py-2.5 bg-white rounded-xl border border-slate-200 text-sm">
+
+          <div id="crm-pelanggan-list">${buildPelangganListHtml()}</div>
+        </div>
+      `;
+    }
+
+    // ==================== TAB 4: CATATAN SHIFT ====================
+    function renderTabShift() {
+      const list = state.data.CatatanShift.filter(s => !state.filterTanggal || s.tanggal === state.filterTanggal);
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">Catatan Shift</h2>
+            <button onclick="openModal('shift', 'create')" class="bg-emerald-600 text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Catatan Shift</button>
+          </div>
+          <div class="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200/80">
+            <span class="text-xs font-semibold text-slate-500">Tanggal Shift</span>
+            <input type="date" value="${state.filterTanggal}" onchange="state.filterTanggal = this.value; render();" class="text-sm font-semibold text-slate-800 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+          </div>
+          ${list.length === 0 ? `<div class="bg-white p-8 rounded-2xl border border-slate-200/80 text-center"><p class="text-sm font-semibold text-slate-700">Belum ada catatan shift</p></div>` : `
+            <div class="space-y-3">
+              ${list.map(s => `
+                <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">Shift ${escapeHtml(s.shift)}</span>
+                    <span class="text-xs text-slate-400">${escapeHtml(s.tanggal)}</span>
+                  </div>
+                  <p class="text-xs text-slate-500">Kas Awal: <b class="text-slate-800">${formatRupiah(s.kasAwal)}</b></p>
+                  <p class="text-sm text-slate-700 mt-2 bg-slate-50 p-3 rounded-xl">${escapeHtml(s.catatan)}</p>
+                  <div class="flex justify-end gap-3 mt-3 pt-2 border-t border-slate-100">
+                    <button onclick="openModal('shift', 'edit', '${s.id}')" class="text-xs font-medium text-slate-500">Edit</button>
+                    <button onclick="deleteItem('CatatanShift', '${s.id}')" class="text-xs font-medium text-rose-500">Hapus</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // ==================== TAB 5: MENU, KELOLA PRODUK & PROFIL ====================
+    function renderTabMenu() {
+      const isAdmin = state.user.role === "admin";
+      return `
+        <div class="space-y-5">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80">
+            <h3 class="text-base font-bold text-slate-900">${escapeHtml(state.user.nama)}</h3>
+            <p class="text-xs text-slate-500 mt-0.5">@${escapeHtml(state.user.username)} • <span class="capitalize font-semibold text-emerald-600">${escapeHtml(state.user.role)}</span></p>
+            <div class="flex gap-2 mt-4">
+              <button onclick="openModal('password', 'create')" class="flex-1 py-2.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-xl">Ganti Password</button>
+              <button onclick="handleLogout()" class="flex-1 py-2.5 text-xs font-semibold bg-rose-50 text-rose-600 rounded-xl">Keluar</button>
+            </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (58mm)</h3>
+                <p class="text-xs text-slate-500 mt-0.5">${state.btPrinter.characteristic ? `Terhubung: <b class="text-emerald-600">${escapeHtml(state.btPrinter.name || "Printer BLE")}</b>` : "Belum terhubung (Chrome/Edge HTTPS atau localhost)"}</p>
+              </div>
+              ${state.btPrinter.characteristic
+                ? `<button onclick="disconnectBluetoothPrinter()" class="px-3 py-1.5 text-xs font-semibold bg-rose-50 text-rose-600 rounded-xl">Putus</button>`
+                : `<button onclick="connectBluetoothPrinter()" ${state.btPrinter.connecting ? "disabled" : ""} class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.connecting ? "Menghubungkan..." : "Hubungkan"}</button>`
+              }
+            </div>
+          </div>
+
+          ${isAdmin ? `
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-bold text-slate-900">Kelola Menu Cilok</h3>
+                <button onclick="openModal('produk', 'create')" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-xl">+ Menu</button>
+              </div>
+              <div class="space-y-2">
+                ${state.data.Produk.map(p => `
+                  <div class="bg-white p-3.5 rounded-2xl border border-slate-200/80 flex items-center justify-between">
+                    <div>
+                      <p class="text-sm font-bold text-slate-800">${escapeHtml(p.namaProduk)}</p>
+                      <p class="text-xs text-slate-500">${escapeHtml(p.kategori)} • <b class="text-emerald-600">${formatRupiah(p.harga)}</b>${p.aktif === false ? " • Nonaktif" : ""}</p>
+                    </div>
+                    <div class="flex gap-2">
+                      <button onclick="openModal('produk', 'edit', '${p.id}')" class="px-2.5 py-1 text-xs bg-slate-100 rounded-lg">Edit</button>
+                      <button onclick="deleteItem('Produk', '${p.id}')" class="px-2.5 py-1 text-xs bg-rose-50 text-rose-600 rounded-lg">Hapus</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-bold text-slate-900">Kelola Member</h3>
+                <button onclick="openModal('member', 'create')" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-xl">+ Member</button>
+              </div>
+              <div class="space-y-2">
+                ${state.data.Users.map(u => `
+                  <div class="bg-white p-3.5 rounded-2xl border border-slate-200/80 flex items-center justify-between">
+                    <div>
+                      <p class="text-sm font-bold text-slate-800">${escapeHtml(u.nama)}</p>
+                      <p class="text-xs text-slate-500">@${escapeHtml(u.username)} • ${escapeHtml(u.role)} • ${u.aktif ? 'Aktif' : 'Nonaktif'}</p>
+                    </div>
+                    <button onclick="openModal('member', 'edit', '${u.id}')" class="px-2.5 py-1 text-xs bg-slate-100 rounded-lg">Edit</button>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    // ==================== MODAL STRUK THERMAL 58MM ====================
+    function buildReceiptHtml(r) {
+      return `
+        <div style="text-align:center; border-bottom:1px dashed #64748b; padding-bottom:6px; margin-bottom:6px;">
+          <p style="font-weight:bold; font-size:13px; text-transform:uppercase; margin:0;">${escapeHtml(APP_NAME)}</p>
+          <p style="font-size:10px; margin:2px 0 0 0;">Struk Pembayaran</p>
+        </div>
+        <div style="font-size:10px; margin-bottom:6px;">
+          <p style="margin:1px 0;">Tgl   : ${escapeHtml(r.tanggal)} ${escapeHtml(r.waktu)}</p>
+          <p style="margin:1px 0;">Kasir : ${escapeHtml(r.kasir)}</p>
+          <p style="margin:1px 0;">Plg   : ${escapeHtml(r.pelangganNama)}${r.pelangganHp ? ` (${escapeHtml(r.pelangganHp)})` : ""}</p>
+        </div>
+        <div style="border-top:1px dashed #64748b; border-bottom:1px dashed #64748b; padding:6px 0; margin-bottom:6px;">
+          ${r.items.map(i => `
+            <div style="margin-bottom:4px;">
+              <p style="font-weight:bold; margin:0;">${escapeHtml(i.namaProduk)}</p>
+              <div style="display:flex; justify-content:space-between;">
+                <span>${i.jumlah} x ${Number(i.hargaSatuan).toLocaleString("id-ID")}</span>
+                <span>${(i.jumlah * i.hargaSatuan).toLocaleString("id-ID")}</span>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+        <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:12px; margin-bottom:3px;">
+          <span>TOTAL</span>
+          <span>${formatRupiah(r.total)}</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:6px;">
+          <span>Bayar (${escapeHtml(r.metodeBayar)})</span>
+          <span>LUNAS</span>
+        </div>
+        <p style="text-align:center; font-size:10px; border-top:1px dashed #64748b; padding-top:6px; margin:0;">Terima kasih sudah jajan cilok!</p>
+      `;
+    }
+
+    function renderReceiptModal() {
+      const r = state.receiptModal;
+      return `
+        <div class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 no-print">
+          <div class="bg-white rounded-2xl w-full max-w-xs p-5 shadow-xl">
+            <div id="thermal-receipt" class="text-xs font-mono text-slate-900 border border-dashed border-slate-300 p-3 rounded-lg bg-slate-50">
+              ${buildReceiptHtml(r)}
+            </div>
+
+            <div class="flex gap-2 mt-4 no-print">
+              <button onclick="state.receiptModal = null; render();" class="py-2.5 px-3 text-xs font-semibold bg-slate-100 text-slate-700 rounded-xl">Tutup</button>
+              <button onclick="printThermalReceipt()" class="flex-1 py-2.5 text-xs font-semibold bg-slate-800 text-white rounded-xl">Cetak Biasa</button>
+              <button onclick="printBluetoothReceipt()" ${state.btPrinter.printing ? "disabled" : ""} class="flex-1 py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "Mencetak..." : "Bluetooth"}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== MODAL FORM CRUD ====================
+    function renderModalForm() {
+      const { type, mode, item } = state.modalForm;
+      let title = "", fields = "";
+
+      if (type === "pelanggan") {
+        title = mode === "create" ? "Tambah Pelanggan" : "Edit Pelanggan";
+        fields = `
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Nama Pelanggan</label><input type="text" name="nama" required value="${escapeHtml(item?.nama || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">No. HP / WhatsApp</label><input type="text" name="noHp" value="${escapeHtml(item?.noHp || "")}" placeholder="08..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+        `;
+      } else if (type === "shift") {
+        title = mode === "create" ? "Tambah Catatan Shift" : "Edit Catatan Shift";
+        fields = `
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal</label><input type="date" name="tanggal" required value="${escapeHtml(item?.tanggal || todayStr())}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Shift</label><select name="shift" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">${["Pagi", "Siang", "Malam"].map(s => `<option value="${s}" ${item?.shift === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+          </div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kas Awal (Rp)</label><input type="number" name="kasAwal" min="0" required value="${item?.kasAwal ?? 150000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Catatan</label><textarea name="catatan" rows="3" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">${escapeHtml(item?.catatan || "")}</textarea></div>
+        `;
+      } else if (type === "produk") {
+        title = mode === "create" ? "Tambah Menu Cilok" : "Edit Menu Cilok";
+        fields = `
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Nama Menu</label><input type="text" name="namaProduk" required value="${escapeHtml(item?.namaProduk || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kategori</label><input type="text" name="kategori" required value="${escapeHtml(item?.kategori || "Cilok Kuah")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Harga (Rp)</label><input type="number" name="harga" min="0" required value="${item?.harga ?? 10000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          </div>
+          <label class="flex items-center gap-2 text-sm text-slate-700 pt-1"><input type="checkbox" name="aktif" ${item?.aktif !== false ? "checked" : ""} class="rounded text-emerald-600"> Menu Aktif</label>
+        `;
+      } else if (type === "member") {
+        title = mode === "create" ? "Tambah Member" : "Edit Member";
+        fields = `
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Nama</label><input type="text" name="nama" required value="${escapeHtml(item?.nama || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Username</label><input type="text" name="username" required value="${escapeHtml(item?.username || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Peran</label><select name="role" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"><option value="kasir" ${item?.role === "kasir" ? "selected" : ""}>Kasir</option><option value="admin" ${item?.role === "admin" ? "selected" : ""}>Admin</option></select></div>
+          </div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Password ${mode === "edit" ? "(kosongkan jika tetap)" : ""}</label><input type="password" name="password" ${mode === "create" ? "required" : ""} class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <label class="flex items-center gap-2 text-sm text-slate-700 pt-1"><input type="checkbox" name="aktif" ${item?.aktif !== false ? "checked" : ""} class="rounded text-emerald-600"> Akun Aktif</label>
+        `;
+      } else if (type === "password") {
+        title = "Ganti Password";
+        fields = `
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Password Lama</label><input type="password" name="passwordLama" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Password Baru</label><input type="password" name="passwordBaru" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+        `;
+      }
+
+      return `
+        <div class="fixed inset-0 z-40 bg-slate-900/50 flex items-end sm:items-center justify-center no-print">
+          <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-base font-bold text-slate-900">${title}</h3>
+              <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+            </div>
+            <form onsubmit="submitModalForm(event)" class="space-y-3.5">
+              ${fields}
+              <div class="pt-2 flex gap-2">
+                <button type="button" onclick="closeModal()" class="flex-1 py-3 text-sm font-semibold bg-slate-100 text-slate-600 rounded-xl">Batal</button>
+                <button type="submit" ${state.submitting ? "disabled" : ""} class="flex-1 py-3 text-sm font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.submitting ? "Menyimpan..." : "Simpan"}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== EVENT HANDLERS ====================
+    function switchTab(tab) { state.activeTab = tab; render(); }
+    function setFilterKategoriPos(kat) { state.filterKategoriPos = kat; render(); }
+    function clearCart() { state.cart = []; render(); }
+
+    function onSearchPosPelanggan(val) {
+      state.posPelangganQuery = val;
+      const resultsEl = document.getElementById("pos-pelanggan-results");
+      if (resultsEl) resultsEl.innerHTML = buildPosPelangganMatchesHtml();
+    }
+
+    function onSearchCrmPelanggan(val) {
+      state.searchPelanggan = val;
+      const listEl = document.getElementById("crm-pelanggan-list");
+      if (listEl) listEl.innerHTML = buildPelangganListHtml();
+    }
+
+    function selectPosPelanggan(id) {
+      state.posPelangganId = id;
+      state.posPelangganQuery = "";
+      state.posPelangganNama = "";
+      state.posPelangganHp = "";
+      render();
+    }
+
+    function clearPosPelanggan() {
+      state.posPelangganId = "";
+      state.posPelangganQuery = "";
+      state.posPelangganNama = "";
+      state.posPelangganHp = "";
+      render();
+    }
+
+    function printThermalReceipt() {
+      if (!state.receiptModal) return;
+      const printArea = document.getElementById("print-area");
+      if (!printArea) return;
+      printArea.innerHTML = buildReceiptHtml(state.receiptModal);
+      window.print();
+    }
+
+    // ==================== WEB BLUETOOTH ESC/POS (58MM) ====================
+    const BT_PRINTER_SERVICES = [
+      "000018f0-0000-1000-8000-00805f9b34fb",
+      "49535343-fe7d-4ae5-8fa9-9fafd205e455",
+      "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+      "0000ff00-0000-1000-8000-00805f9b34fb",
+      "0000fee7-0000-1000-8000-00805f9b34fb"
+    ];
+
+    async function connectBluetoothPrinter() {
+      if (!navigator.bluetooth) {
+        showToast("Browser tidak mendukung Web Bluetooth. Gunakan Chrome/Edge di HTTPS atau localhost.", "error");
+        return false;
+      }
+      state.btPrinter.connecting = true;
+      render();
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: BT_PRINTER_SERVICES
+        });
+        device.addEventListener("gattserverdisconnected", () => {
+          state.btPrinter.characteristic = null;
+          state.btPrinter.device = null;
+          state.btPrinter.name = "";
+          render();
+        });
+        const server = await device.gatt.connect();
+        let writableChar = null;
+        const services = await server.getPrimaryServices();
+        for (const service of services) {
+          const chars = await service.getCharacteristics();
+          writableChar = chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
+          if (writableChar) break;
+        }
+        if (!writableChar) throw new Error("Karakteristik cetak tidak ditemukan pada printer ini.");
+
+        state.btPrinter.device = device;
+        state.btPrinter.characteristic = writableChar;
+        state.btPrinter.name = device.name || "Printer 58mm";
+        showToast("Terhubung ke " + state.btPrinter.name);
+        return true;
+      } catch (err) {
+        if (err.name !== "NotFoundError") {
+          showToast(err.message || "Gagal menghubungkan printer Bluetooth.", "error");
+        }
+        return false;
+      } finally {
+        state.btPrinter.connecting = false;
+        render();
+      }
+    }
+
+    function disconnectBluetoothPrinter() {
+      if (state.btPrinter.device?.gatt?.connected) {
+        state.btPrinter.device.gatt.disconnect();
+      }
+      state.btPrinter.device = null;
+      state.btPrinter.characteristic = null;
+      state.btPrinter.name = "";
+      showToast("Printer Bluetooth diputus.");
+      render();
+    }
+
+    function padCols58(left, right, width = 32) {
+      const l = String(left);
+      const r = String(right);
+      const space = Math.max(1, width - l.length - r.length);
+      return l.slice(0, Math.max(0, width - r.length - 1)) + " ".repeat(space) + r;
+    }
+
+    function buildEscPosBytes(r) {
+      const encoder = new TextEncoder();
+      const chunks = [];
+      const pushBytes = (arr) => chunks.push(new Uint8Array(arr));
+      const pushText = (txt) => chunks.push(encoder.encode(txt));
+
+      const LINE = "--------------------------------\n";
+      pushBytes([0x1B, 0x40]); // ESC @ Reset
+      pushBytes([0x1B, 0x61, 0x01]); // Center
+      pushBytes([0x1B, 0x45, 0x01]); // Bold ON
+      pushText(APP_NAME.toUpperCase() + "\n");
+      pushBytes([0x1B, 0x45, 0x00]); // Bold OFF
+      pushText("Struk Pembayaran\n");
+      pushText(LINE);
+
+      pushBytes([0x1B, 0x61, 0x00]); // Left
+      pushText(`Tgl   : ${r.tanggal} ${r.waktu}\n`);
+      pushText(`Kasir : ${r.kasir}\n`);
+      pushText(`Plg   : ${r.pelangganNama}${r.pelangganHp ? ` (${r.pelangganHp})` : ""}\n`);
+      pushText(LINE);
+
+      r.items.forEach(i => {
+        pushText(`${i.namaProduk}\n`);
+        const qtyStr = `${i.jumlah} x ${Number(i.hargaSatuan).toLocaleString("id-ID")}`;
+        const subStr = (i.jumlah * i.hargaSatuan).toLocaleString("id-ID");
+        pushText(padCols58(qtyStr, subStr) + "\n");
+      });
+
+      pushText(LINE);
+      pushBytes([0x1B, 0x45, 0x01]); // Bold ON
+      pushText(padCols58("TOTAL", formatRupiah(r.total)) + "\n");
+      pushBytes([0x1B, 0x45, 0x00]); // Bold OFF
+      pushText(padCols58(`Bayar (${r.metodeBayar})`, "LUNAS") + "\n");
+      pushText(LINE);
+
+      pushBytes([0x1B, 0x61, 0x01]); // Center
+      pushText("Terima kasih sudah jajan cilok!\n\n\n\n");
+
+      const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+      const out = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const c of chunks) {
+        out.set(c, offset);
+        offset += c.length;
+      }
+      return out;
+    }
+
+    async function printBluetoothReceipt() {
+      if (!state.receiptModal) return;
+      if (!state.btPrinter.characteristic) {
+        const ok = await connectBluetoothPrinter();
+        if (!ok) return;
+      }
+      state.btPrinter.printing = true;
+      render();
+      try {
+        const bytes = buildEscPosBytes(state.receiptModal);
+        const char = state.btPrinter.characteristic;
+        const chunkSize = 20;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          const slice = bytes.slice(i, i + chunkSize);
+          if (char.properties.writeWithoutResponse) {
+            await char.writeValueWithoutResponse(slice);
+          } else {
+            await char.writeValue(slice);
+          }
+        }
+        showToast("Struk berhasil dikirim ke printer Bluetooth!");
+      } catch (err) {
+        showToast(err.message || "Gagal mencetak ke printer Bluetooth.", "error");
+      } finally {
+        state.btPrinter.printing = false;
+        render();
+      }
+    }
+
+    function openModal(type, mode, id = null) {
+      let item = null;
+      if (id) {
+        const sheetMap = { pelanggan: "Pelanggan", shift: "CatatanShift", produk: "Produk", member: "Users" };
+        item = state.data[sheetMap[type]].find(x => x.id === id) || null;
+      }
+      state.modalForm = { type, mode, item };
+      render();
+    }
+
+    function closeModal() { state.modalForm = null; render(); }
+
+    async function submitModalForm(e) {
+      e.preventDefault();
+      const { type, mode, item } = state.modalForm;
+      const fd = new FormData(e.target);
+      const payload = Object.fromEntries(fd.entries());
+
+      if (type === "produk" || type === "member") payload.aktif = e.target.aktif.checked;
+      if (payload.harga !== undefined) payload.harga = Number(payload.harga);
+      if (payload.kasAwal !== undefined) payload.kasAwal = Number(payload.kasAwal);
+
+      state.submitting = true;
+      render();
+      try {
+        if (type === "password") {
+          await api("changePassword", payload);
+          showToast("Password berhasil diperbarui.");
+        } else {
+          const sheetMap = { pelanggan: "Pelanggan", shift: "CatatanShift", produk: "Produk", member: "Users" };
+          const sheet = sheetMap[type];
+          const action = (mode === "create" ? "create" : "update") + sheet;
+          if (mode === "edit") payload.id = item.id;
+          const saved = await api(action, payload);
+          if (mode === "create") state.data[sheet].unshift(saved);
+          else {
+            const idx = state.data[sheet].findIndex(x => x.id === saved.id);
+            if (idx !== -1) state.data[sheet][idx] = saved;
+          }
+          showToast("Data berhasil disimpan.");
+        }
+        state.modalForm = null;
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        state.submitting = false;
+        render();
+      }
+    }
+
+    async function deleteItem(sheet, id) {
+      const ok = await askConfirm("Hapus Data", "Data yang dihapus tidak bisa dikembalikan. Lanjutkan?");
+      if (!ok) return;
+      try {
+        await api("delete" + sheet, { id });
+        state.data[sheet] = state.data[sheet].filter(x => x.id !== id);
+        showToast("Data berhasil dihapus.");
+        render();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    // ==================== INISIALISASI ====================
+    async function init() {
+      if (PREVIEW_MODE && state.token.startsWith("mock-token-")) {
+        const userId = state.token.replace("mock-token-", "");
+        const found = mockDb.Users.find(u => u.id === userId && u.aktif);
+        if (found) {
+          state.user = { id: found.id, username: found.username, nama: found.nama, role: found.role };
+          await loadInitialData();
+          return;
+        }
+        state.token = "";
+        localStorage.removeItem(TOKEN_KEY);
+      }
+      render();
+    }
+
+    init();
+  </script>
+</body>
+</html>
