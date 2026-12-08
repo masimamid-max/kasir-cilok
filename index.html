@@ -1049,7 +1049,7 @@
 
             <div class="grid grid-cols-2 gap-2 mt-4 no-print">
               <button onclick="printBluetoothReceipt()" ${state.btPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "Mencetak..." : "Bluetooth BLE"}</button>
-              <button onclick="printRawBtReceipt()" class="py-2.5 text-xs font-semibold bg-sky-600 text-white rounded-xl">RawBT (HP)</button>
+              <button onclick="printRawBtReceipt()" class="py-2.5 text-xs font-semibold bg-sky-600 text-white rounded-xl">RawBT (Android)</button>
               <button onclick="printSerialReceipt()" ${state.serialPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-slate-800 text-white rounded-xl disabled:opacity-60">${state.serialPrinter.printing ? "Mencetak..." : "Serial / USB (PC)"}</button>
               <button onclick="printThermalReceipt()" class="py-2.5 text-xs font-semibold bg-slate-200 text-slate-800 rounded-xl">Cetak Biasa</button>
             </div>
@@ -1336,8 +1336,13 @@
       if (!state.receiptModal) return;
       const bytes = buildEscPosBytes(state.receiptModal);
       const b64 = uint8ToBase64(bytes);
-      window.location.href = "rawbt:base64," + b64;
-      showToast("Mengirim struk ke aplikasi RawBT...");
+      const intentUrl = "intent:base64," + b64 + "#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;";
+      const a = document.createElement("a");
+      a.href = intentUrl;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast("Membuka RawBT untuk mencetak struk...");
     }
 
     async function connectSerialPrinter() {
