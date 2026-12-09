@@ -1,0 +1,19 @@
+{
+  "name": "Kasir Cilok — POS & CRM UMKM",
+  "short_name": "Kasir Cilok",
+  "description": "Aplikasi kasir POS, audit kas, cetak struk & CRM WhatsApp untuk UMKM Cilok.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "192x192 512x512 any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
