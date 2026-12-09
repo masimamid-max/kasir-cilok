@@ -1,0 +1,8 @@
+{
+  "appId": "com.kasircilok.app",
+  "appName": "Kasir Cilok",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  }
+}
