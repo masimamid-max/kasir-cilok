@@ -57,14 +57,15 @@
   </div>
 
   <script>
-    const APP_NAME = "Kasir Cilok"; // GANTI: APP_NAME (nama aplikasi)
-    const APP_URL = "URL_GAS_KAMU_DISINI"; // GANTI: APP_URL (Web App URL dari Apps Script)
-    const PREVIEW_MODE = true; // GANTI: PREVIEW_MODE (true = data contoh, false = data asli)
+    const APP_NAME = "Kasir Cilok"; // GANTI: APP_NAME (nama fallback sebelum Pengaturan dimuat)
+    const APP_VERSION = "2.1.0"; // Versi rilis aplikasi
+    const APP_URL = "https://script.google.com/macros/s/AKfycbwZ963pGxibvzf3Re-t6kaLh2Ca_9CSIdGvmb45H1c1EYqLTtPZGhdOpVUNZGIV6NHz3g/exec"; // Web App URL dari Apps Script
+    const PREVIEW_MODE = false; // false = terhubung langsung ke Google Sheets
 
     /* @kontrak:mulai */
     const KONTRAK = {
       "app": "kasir-cilok",
-      "version": "1.0",
+      "version": "2.1.0",
       "roles": ["admin", "kasir"],
       "schema": {
         "Users": {
@@ -73,6 +74,7 @@
           "password": "password",
           "nama": "text!",
           "role": "enum:admin|kasir!",
+          "cabang": "text",
           "aktif": "bool",
           "createdAt": "datetime"
         },
@@ -81,6 +83,7 @@
           "namaProduk": "text!",
           "kategori": "text!",
           "harga": "number!",
+          "hpp": "number",
           "aktif": "bool",
           "createdAt": "datetime"
         },
@@ -88,17 +91,35 @@
           "id": "id",
           "nama": "text!",
           "noHp": "text",
+          "catatanPreferensi": "text",
+          "alamat": "text",
+          "poin": "number",
           "createdAt": "datetime"
         },
         "Penjualan": {
           "id": "id",
+          "trxId": "text!",
           "tanggal": "date!",
           "namaProduk": "text!",
           "kategori": "text!",
           "jumlah": "number!",
           "hargaSatuan": "number!",
+          "hpp": "number",
+          "diskon": "number",
           "metodeBayar": "enum:Tunai|QRIS|Transfer!",
           "pelangganId": "text",
+          "cabang": "text",
+          "userId": "text",
+          "createdAt": "datetime"
+        },
+        "Pengeluaran": {
+          "id": "id",
+          "tanggal": "date!",
+          "kategori": "text!",
+          "keterangan": "text!",
+          "jumlah": "number!",
+          "metodeBayar": "enum:Tunai|QRIS|Transfer!",
+          "cabang": "text",
           "userId": "text",
           "createdAt": "datetime"
         },
@@ -107,9 +128,29 @@
           "tanggal": "date!",
           "shift": "enum:Pagi|Siang|Malam!",
           "kasAwal": "number!",
+          "kasAkhirAktual": "number",
           "catatan": "text!",
+          "cabang": "text",
           "userId": "text",
           "createdAt": "datetime"
+        },
+        "LogFollowUp": {
+          "id": "id",
+          "pelangganId": "text!",
+          "tanggal": "date!",
+          "jenis": "text!",
+          "catatan": "text",
+          "userId": "text",
+          "createdAt": "datetime"
+        },
+        "Pengaturan": {
+          "id": "id",
+          "namaToko": "text!",
+          "alamat": "text",
+          "noWa": "text",
+          "footerStruk": "text",
+          "poinPerNominal": "number",
+          "updatedAt": "datetime"
         }
       },
       "baca": {
@@ -117,27 +158,37 @@
         "Produk": ["admin", "kasir"],
         "Pelanggan": ["admin", "kasir"],
         "Penjualan": ["admin", "kasir"],
-        "CatatanShift": ["admin", "kasir"]
+        "Pengeluaran": ["admin", "kasir"],
+        "CatatanShift": ["admin", "kasir"],
+        "LogFollowUp": ["admin", "kasir"],
+        "Pengaturan": ["admin", "kasir"]
       },
       "actions": {
         "login": { "roles": ["publik"], "data": ["username", "password"] },
         "logout": { "roles": ["admin", "kasir"], "data": [] },
         "changePassword": { "roles": ["admin", "kasir"], "data": ["passwordLama", "passwordBaru"] },
         "getInitialData": { "roles": ["admin", "kasir"], "data": [] },
-        "createUsers": { "roles": ["admin"], "data": ["username", "password", "nama", "role", "aktif"] },
-        "updateUsers": { "roles": ["admin"], "data": ["id", "username", "password", "nama", "role", "aktif"] },
-        "createProduk": { "roles": ["admin"], "data": ["namaProduk", "kategori", "harga", "aktif"] },
-        "updateProduk": { "roles": ["admin"], "data": ["id", "namaProduk", "kategori", "harga", "aktif"] },
+        "createUsers": { "roles": ["admin"], "data": ["username", "password", "nama", "role", "cabang", "aktif"] },
+        "updateUsers": { "roles": ["admin"], "data": ["id", "username", "password", "nama", "role", "cabang", "aktif"] },
+        "createProduk": { "roles": ["admin"], "data": ["namaProduk", "kategori", "harga", "hpp", "aktif"] },
+        "updateProduk": { "roles": ["admin"], "data": ["id", "namaProduk", "kategori", "harga", "hpp", "aktif"] },
         "deleteProduk": { "roles": ["admin"], "data": ["id"] },
-        "createPelanggan": { "roles": ["admin", "kasir"], "data": ["nama", "noHp"] },
-        "updatePelanggan": { "roles": ["admin", "kasir"], "data": ["id", "nama", "noHp"] },
-        "deletePelanggan": { "roles": ["admin"], "data": ["id"] },
-        "createPenjualan": { "roles": ["admin", "kasir"], "data": ["tanggal", "namaProduk", "kategori", "jumlah", "hargaSatuan", "metodeBayar", "pelangganId"] },
-        "updatePenjualan": { "roles": ["admin", "kasir"], "data": ["id", "tanggal", "namaProduk", "kategori", "jumlah", "hargaSatuan", "metodeBayar", "pelangganId"] },
-        "deletePenjualan": { "roles": ["admin"], "data": ["id"] },
-        "createCatatanShift": { "roles": ["admin", "kasir"], "data": ["tanggal", "shift", "kasAwal", "catatan"] },
-        "updateCatatanShift": { "roles": ["admin", "kasir"], "data": ["id", "tanggal", "shift", "kasAwal", "catatan"] },
-        "deleteCatatanShift": { "roles": ["admin"], "data": ["id"] }
+        "createPelanggan": { "roles": ["admin", "kasir"], "data": ["nama", "noHp", "catatanPreferensi", "alamat", "poin"] },
+        "updatePelanggan": { "roles": ["admin", "kasir"], "data": ["id", "nama", "noHp", "catatanPreferensi", "alamat", "poin"] },
+        "deletePelanggan": { "roles": ["admin", "kasir"], "data": ["id"] },
+        "createPenjualan": { "roles": ["admin", "kasir"], "data": ["trxId", "tanggal", "namaProduk", "kategori", "jumlah", "hargaSatuan", "hpp", "diskon", "metodeBayar", "pelangganId", "cabang"] },
+        "updatePenjualan": { "roles": ["admin", "kasir"], "data": ["id", "trxId", "tanggal", "namaProduk", "kategori", "jumlah", "hargaSatuan", "hpp", "diskon", "metodeBayar", "pelangganId", "cabang"] },
+        "deletePenjualan": { "roles": ["admin", "kasir"], "data": ["id"] },
+        "deleteTrx": { "roles": ["admin", "kasir"], "data": ["trxId"] },
+        "createPengeluaran": { "roles": ["admin", "kasir"], "data": ["tanggal", "kategori", "keterangan", "jumlah", "metodeBayar", "cabang"] },
+        "updatePengeluaran": { "roles": ["admin", "kasir"], "data": ["id", "tanggal", "kategori", "keterangan", "jumlah", "metodeBayar", "cabang"] },
+        "deletePengeluaran": { "roles": ["admin", "kasir"], "data": ["id"] },
+        "createCatatanShift": { "roles": ["admin", "kasir"], "data": ["tanggal", "shift", "kasAwal", "kasAkhirAktual", "catatan", "cabang"] },
+        "updateCatatanShift": { "roles": ["admin", "kasir"], "data": ["id", "tanggal", "shift", "kasAwal", "kasAkhirAktual", "catatan", "cabang"] },
+        "deleteCatatanShift": { "roles": ["admin", "kasir"], "data": ["id"] },
+        "createLogFollowUp": { "roles": ["admin", "kasir"], "data": ["pelangganId", "tanggal", "jenis", "catatan"] },
+        "deleteLogFollowUp": { "roles": ["admin", "kasir"], "data": ["id"] },
+        "updatePengaturan": { "roles": ["admin"], "data": ["namaToko", "alamat", "noWa", "footerStruk", "poinPerNominal"] }
       }
     };
     /* @kontrak:selesai */
@@ -150,6 +201,12 @@
       d.setDate(d.getDate() - days);
       return d.toLocaleDateString("sv-SE");
     };
+    const isoDaysAgo = (days, hour = 16) => {
+      const d = new Date();
+      d.setDate(d.getDate() - days);
+      d.setHours(hour, 15, 0, 0);
+      return d.toISOString();
+    };
 
     const state = {
       user: null,
@@ -158,24 +215,34 @@
       loading: false,
       submitting: false,
       filterTanggal: todayStr(),
+      filterPeriode: "hari", // hari | 7hari | bulan
+      filterCabang: "Semua",
       filterKategoriPos: "Semua",
+      filterSegmenCrm: "Semua",
       searchPelanggan: "",
+      showRiwayatTrx: false,
+      showRiwayatOwner: true,
       // Keranjang POS
-      cart: [], // [{ produkId, namaProduk, kategori, hargaSatuan, jumlah }]
+      cart: [], // [{ produkId, namaProduk, kategori, hargaSatuan, hpp, jumlah }]
+      posDiskon: 0,
       posPelangganId: "",
       posPelangganQuery: "",
       posPelangganNama: "",
       posPelangganHp: "",
       posMetodeBayar: "Tunai",
-      // Modal
+      // Modal & Printer
       modalForm: null,
-      receiptModal: null, // { items, total, metodeBayar, pelangganNama, pelangganHp, tanggal, waktu, kasir }
+      editOrderModal: null,
+      nativePrinterModal: null,
+      receiptModal: null,
+      nativeBtPrinter: JSON.parse(localStorage.getItem("kasircilok_native_bt_printer") || "null"),
       btPrinter: {
         device: null,
         characteristic: null,
         name: "",
         connecting: false,
-        printing: false
+        printing: false,
+        lastError: ""
       },
       serialPrinter: {
         port: null,
@@ -188,37 +255,63 @@
         Produk: [],
         Pelanggan: [],
         Penjualan: [],
-        CatatanShift: []
+        Pengeluaran: [],
+        CatatanShift: [],
+        LogFollowUp: [],
+        Pengaturan: {
+          id: "cfg1",
+          namaToko: APP_NAME,
+          alamat: "Jl. Merdeka No. 10",
+          noWa: "081234567890",
+          footerStruk: "Terima kasih sudah jajan cilok!",
+          poinPerNominal: 10000
+        }
       }
     };
 
     // ==================== DATA CONTOH (PREVIEW_MODE) ====================
     const mockDb = {
       Users: [
-        { id: "u1", username: "admin", password: "123", nama: "Owner Cilok", role: "admin", aktif: true, createdAt: new Date().toISOString() },
-        { id: "u2", username: "kasir1", password: "123", nama: "Sari (Kasir)", role: "kasir", aktif: true, createdAt: new Date().toISOString() }
+        { id: "u1", username: "admin", password: "123", nama: "Owner Cilok", role: "admin", cabang: "Pusat", aktif: true, createdAt: isoDaysAgo(30) },
+        { id: "u2", username: "kasir1", password: "123", nama: "Sari (Kasir)", role: "kasir", cabang: "Pusat", aktif: true, createdAt: isoDaysAgo(20) }
       ],
       Produk: [
-        { id: "p1", namaProduk: "Cilok Kuah Pedas", kategori: "Cilok Kuah", harga: 10000, aktif: true, createdAt: new Date().toISOString() },
-        { id: "p2", namaProduk: "Ca Cilok Original", kategori: "Ca Cilok", harga: 8000, aktif: true, createdAt: new Date().toISOString() },
-        { id: "p3", namaProduk: "Cilok Bakar Kacang", kategori: "Cilok Bakar", harga: 12000, aktif: true, createdAt: new Date().toISOString() },
-        { id: "p4", namaProduk: "Cilok Isi Telur Puyuh", kategori: "Cilok Kuah", harga: 13000, aktif: true, createdAt: new Date().toISOString() },
-        { id: "p5", namaProduk: "Es Teh Manis", kategori: "Minuman", harga: 4000, aktif: true, createdAt: new Date().toISOString() }
+        { id: "p1", namaProduk: "Cilok Kuah Pedas", kategori: "Cilok Kuah", harga: 10000, hpp: 5000, aktif: true, createdAt: isoDaysAgo(30) },
+        { id: "p2", namaProduk: "Ca Cilok Original", kategori: "Ca Cilok", harga: 8000, hpp: 4000, aktif: true, createdAt: isoDaysAgo(30) },
+        { id: "p3", namaProduk: "Cilok Bakar Kacang", kategori: "Cilok Bakar", harga: 12000, hpp: 6000, aktif: true, createdAt: isoDaysAgo(30) },
+        { id: "p4", namaProduk: "Cilok Isi Telur Puyuh", kategori: "Cilok Kuah", harga: 13000, hpp: 6500, aktif: true, createdAt: isoDaysAgo(30) },
+        { id: "p5", namaProduk: "Es Teh Manis", kategori: "Minuman", harga: 4000, hpp: 1500, aktif: true, createdAt: isoDaysAgo(30) }
       ],
       Pelanggan: [
-        { id: "c1", nama: "Mbak Rina", noHp: "081234567890", createdAt: new Date().toISOString() },
-        { id: "c2", nama: "Mas Dimas", noHp: "085678901234", createdAt: new Date().toISOString() },
-        { id: "c3", nama: "Ibu Dewi", noHp: "087712345678", createdAt: new Date().toISOString() }
+        { id: "c1", nama: "Mbak Rina", noHp: "081234567890", catatanPreferensi: "Pedas level 3, kuah banyak", alamat: "Perum Griya Asri", poin: 8, createdAt: isoDaysAgo(25) },
+        { id: "c2", nama: "Mas Dimas", noHp: "085678901234", catatanPreferensi: "Bumbu kacang ekstra", alamat: "Jl. Kenanga", poin: 5, createdAt: isoDaysAgo(18) },
+        { id: "c3", nama: "Ibu Dewi", noHp: "087712345678", catatanPreferensi: "Tidak pedas (anak-anak)", alamat: "Dekat SD 02", poin: 2, createdAt: isoDaysAgo(15) }
       ],
       Penjualan: [
-        { id: "j1", tanggal: todayStr(), namaProduk: "Cilok Kuah Pedas", kategori: "Cilok Kuah", jumlah: 3, hargaSatuan: 10000, metodeBayar: "QRIS", pelangganId: "c1", userId: "u2", createdAt: new Date().toISOString() },
-        { id: "j2", tanggal: todayStr(), namaProduk: "Ca Cilok Original", kategori: "Ca Cilok", jumlah: 2, hargaSatuan: 8000, metodeBayar: "Tunai", pelangganId: "c1", userId: "u2", createdAt: new Date().toISOString() },
-        { id: "j3", tanggal: daysAgoStr(2), namaProduk: "Cilok Bakar Kacang", kategori: "Cilok Bakar", jumlah: 4, hargaSatuan: 12000, metodeBayar: "Tunai", pelangganId: "c2", userId: "u1", createdAt: new Date().toISOString() },
-        { id: "j4", tanggal: daysAgoStr(10), namaProduk: "Cilok Isi Telur Puyuh", kategori: "Cilok Kuah", jumlah: 1, hargaSatuan: 13000, metodeBayar: "Transfer", pelangganId: "c3", userId: "u2", createdAt: new Date().toISOString() }
+        { id: "j1", trxId: "TRX-001", tanggal: todayStr(), namaProduk: "Cilok Kuah Pedas", kategori: "Cilok Kuah", jumlah: 3, hargaSatuan: 10000, hpp: 5000, diskon: 0, metodeBayar: "QRIS", pelangganId: "c1", cabang: "Pusat", userId: "u2", createdAt: isoDaysAgo(0, 16) },
+        { id: "j2", trxId: "TRX-001", tanggal: todayStr(), namaProduk: "Es Teh Manis", kategori: "Minuman", jumlah: 2, hargaSatuan: 4000, hpp: 1500, diskon: 0, metodeBayar: "QRIS", pelangganId: "c1", cabang: "Pusat", userId: "u2", createdAt: isoDaysAgo(0, 16) },
+        { id: "j3", trxId: "TRX-002", tanggal: todayStr(), namaProduk: "Ca Cilok Original", kategori: "Ca Cilok", jumlah: 2, hargaSatuan: 8000, hpp: 4000, diskon: 0, metodeBayar: "Tunai", pelangganId: "c1", cabang: "Pusat", userId: "u2", createdAt: isoDaysAgo(0, 17) },
+        { id: "j4", trxId: "TRX-003", tanggal: daysAgoStr(2), namaProduk: "Cilok Bakar Kacang", kategori: "Cilok Bakar", jumlah: 4, hargaSatuan: 12000, hpp: 6000, diskon: 0, metodeBayar: "Tunai", pelangganId: "c2", cabang: "Pusat", userId: "u1", createdAt: isoDaysAgo(2, 18) },
+        { id: "j5", trxId: "TRX-004", tanggal: daysAgoStr(10), namaProduk: "Cilok Isi Telur Puyuh", kategori: "Cilok Kuah", jumlah: 2, hargaSatuan: 13000, hpp: 6500, diskon: 0, metodeBayar: "Transfer", pelangganId: "c3", cabang: "Pusat", userId: "u2", createdAt: isoDaysAgo(10, 15) }
+      ],
+      Pengeluaran: [
+        { id: "e1", tanggal: todayStr(), kategori: "Bahan Baku", keterangan: "Beli es batu & plastik kuah", jumlah: 25000, metodeBayar: "Tunai", cabang: "Pusat", userId: "u2", createdAt: isoDaysAgo(0, 10) },
+        { id: "e2", tanggal: daysAgoStr(2), kategori: "Gas / Listrik", keterangan: "Isi ulang gas LPG 3kg", jumlah: 22000, metodeBayar: "Tunai", cabang: "Pusat", userId: "u1", createdAt: isoDaysAgo(2, 9) }
       ],
       CatatanShift: [
-        { id: "s1", tanggal: todayStr(), shift: "Pagi", kasAwal: 150000, catatan: "Adonan cilok baru matang, bumbu kacang aman.", userId: "u2", createdAt: new Date().toISOString() }
-      ]
+        { id: "s1", tanggal: todayStr(), shift: "Pagi", kasAwal: 150000, kasAkhirAktual: "", catatan: "Adonan cilok baru matang, bumbu kacang aman.", cabang: "Pusat", userId: "u2", createdAt: isoDaysAgo(0, 8) }
+      ],
+      LogFollowUp: [
+        { id: "f1", pelangganId: "c3", tanggal: daysAgoStr(1), jenis: "Sapa WA", catatan: "Kirim promo cilok kuah hangat", userId: "u1", createdAt: isoDaysAgo(1, 14) }
+      ],
+      Pengaturan: {
+        id: "cfg1",
+        namaToko: "Kasir Cilok",
+        alamat: "Jl. Merdeka No. 10",
+        noWa: "081234567890",
+        footerStruk: "Terima kasih sudah jajan cilok!",
+        poinPerNominal: 10000
+      }
     };
 
     // ==================== API LAYER ====================
@@ -252,7 +345,10 @@
             if (action === "login") {
               const user = mockDb.Users.find(u => u.username === data.username && u.password === data.password && u.aktif);
               if (!user) return reject(new Error("Username atau password salah, atau akun nonaktif."));
-              return resolve({ token: "mock-token-" + user.id, user: { id: user.id, username: user.username, nama: user.nama, role: user.role } });
+              return resolve({
+                token: "mock-token-" + user.id,
+                user: { id: user.id, username: user.username, nama: user.nama, role: user.role, cabang: user.cabang || "Pusat" }
+              });
             }
             if (action === "logout") return resolve({ ok: true });
 
@@ -269,21 +365,40 @@
             if (action === "getInitialData") {
               const isAdmin = currentUser.role === "admin";
               return resolve({
-                Users: isAdmin ? [...mockDb.Users] : [],
+                Users: isAdmin ? mockDb.Users.map(u => ({ ...u, password: "" })) : [],
                 Produk: [...mockDb.Produk],
                 Pelanggan: [...mockDb.Pelanggan],
                 Penjualan: isAdmin ? [...mockDb.Penjualan] : mockDb.Penjualan.filter(p => p.userId === currentUser.id),
-                CatatanShift: isAdmin ? [...mockDb.CatatanShift] : mockDb.CatatanShift.filter(s => s.userId === currentUser.id)
+                Pengeluaran: isAdmin ? [...mockDb.Pengeluaran] : mockDb.Pengeluaran.filter(e => e.userId === currentUser.id),
+                CatatanShift: isAdmin ? [...mockDb.CatatanShift] : mockDb.CatatanShift.filter(s => s.userId === currentUser.id),
+                LogFollowUp: [...mockDb.LogFollowUp],
+                Pengaturan: { ...mockDb.Pengaturan }
               });
+            }
+
+            if (action === "deleteTrx") {
+              mockDb.Penjualan = mockDb.Penjualan.filter(p => (p.trxId || p.id) !== data.trxId);
+              return resolve({ trxId: data.trxId });
+            }
+
+            if (action === "updatePengaturan") {
+              mockDb.Pengaturan = { ...mockDb.Pengaturan, ...data, poinPerNominal: Number(data.poinPerNominal || 10000) };
+              return resolve({ ...mockDb.Pengaturan });
             }
 
             const matchCreate = action.match(/^create(.+)$/);
             if (matchCreate) {
               const sheet = matchCreate[1];
               const newItem = { id: sheet.toLowerCase().slice(0, 2) + Date.now() + Math.floor(Math.random() * 100), ...data, createdAt: new Date().toISOString() };
-              if (sheet === "Penjualan" || sheet === "CatatanShift") newItem.userId = currentUser.id;
+              if (["Penjualan", "Pengeluaran", "CatatanShift", "LogFollowUp"].includes(sheet)) {
+                newItem.userId = currentUser.id;
+                if (sheet !== "LogFollowUp" && !newItem.cabang) newItem.cabang = currentUser.cabang || "Pusat";
+              }
+              if (sheet === "Pelanggan" && newItem.poin === undefined) newItem.poin = 0;
               mockDb[sheet].unshift(newItem);
-              return resolve(newItem);
+              const out = { ...newItem };
+              if (sheet === "Users") out.password = "";
+              return resolve(out);
             }
 
             const matchUpdate = action.match(/^update(.+)$/);
@@ -296,7 +411,9 @@
                 nextItem.password = mockDb[sheet][idx].password;
               }
               mockDb[sheet][idx] = nextItem;
-              return resolve(mockDb[sheet][idx]);
+              const out = { ...nextItem };
+              if (sheet === "Users") out.password = "";
+              return resolve(out);
             }
 
             const matchDelete = action.match(/^delete(.+)$/);
@@ -310,13 +427,15 @@
           } catch (e) {
             reject(e);
           }
-        }, 150);
+        }, 120);
       });
     }
 
     // ==================== HELPER & FORMATTER ====================
     function formatRupiah(angka) {
-      return "Rp " + Number(angka || 0).toLocaleString("id-ID");
+      const n = Number(angka || 0);
+      const prefix = n < 0 ? "-Rp " : "Rp ";
+      return prefix + Math.abs(n).toLocaleString("id-ID");
     }
 
     function escapeHtml(str) {
@@ -326,6 +445,18 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function normalizeWaPhone(noHp) {
+      let digits = String(noHp || "").replace(/\D/g, "");
+      if (!digits) return "";
+      if (digits.startsWith("0")) digits = "62" + digits.slice(1);
+      else if (digits.startsWith("8")) digits = "62" + digits;
+      return digits;
+    }
+
+    function getStoreName() {
+      return state.data.Pengaturan?.namaToko || APP_NAME;
     }
 
     function showToast(message, type = "success") {
@@ -369,7 +500,10 @@
         state.data.Produk = res.Produk || [];
         state.data.Pelanggan = res.Pelanggan || [];
         state.data.Penjualan = res.Penjualan || [];
+        state.data.Pengeluaran = res.Pengeluaran || [];
         state.data.CatatanShift = res.CatatanShift || [];
+        state.data.LogFollowUp = res.LogFollowUp || [];
+        if (res.Pengaturan) state.data.Pengaturan = res.Pengaturan;
       } catch (err) {
         showToast(err.message, "error");
       } finally {
@@ -425,6 +559,7 @@
           namaProduk: p.namaProduk,
           kategori: p.kategori,
           hargaSatuan: Number(p.harga),
+          hpp: Number(p.hpp || 0),
           jumlah: 1
         });
       }
@@ -441,6 +576,12 @@
       render();
     }
 
+    function generateTrxId() {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `TRX-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    }
+
     async function checkoutPos() {
       if (state.cart.length === 0) return showToast("Keranjang masih kosong.", "error");
       state.submitting = true;
@@ -448,13 +589,15 @@
 
       const tanggal = todayStr();
       const waktu = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+      const trxId = generateTrxId();
+      const cabang = state.user.cabang || "Pusat";
 
       try {
         let finalPelangganId = state.posPelangganId;
         let pelangganNama = "Pelanggan Umum";
         let pelangganHp = "";
+        let pelangganObj = null;
 
-        // Jika belum pilih dari daftar, cek apakah kasir mengisi Nama / No. HP baru
         if (!finalPelangganId && (state.posPelangganNama.trim() || state.posPelangganHp.trim())) {
           const cleanHp = state.posPelangganHp.replace(/\D/g, "");
           const existing = cleanHp
@@ -465,50 +608,80 @@
             finalPelangganId = existing.id;
             pelangganNama = existing.nama;
             pelangganHp = existing.noHp || "";
+            pelangganObj = existing;
           } else {
             const newPel = await api("createPelanggan", {
               nama: state.posPelangganNama.trim() || "Pelanggan " + cleanHp,
-              noHp: state.posPelangganHp.trim()
+              noHp: state.posPelangganHp.trim(),
+              catatanPreferensi: "",
+              alamat: "",
+              poin: 0
             });
             state.data.Pelanggan.unshift(newPel);
             finalPelangganId = newPel.id;
             pelangganNama = newPel.nama;
             pelangganHp = newPel.noHp || "";
+            pelangganObj = newPel;
           }
         } else if (finalPelangganId) {
-          const pel = state.data.Pelanggan.find(c => c.id === finalPelangganId);
-          if (pel) {
-            pelangganNama = pel.nama;
-            pelangganHp = pel.noHp || "";
+          pelangganObj = state.data.Pelanggan.find(c => c.id === finalPelangganId);
+          if (pelangganObj) {
+            pelangganNama = pelangganObj.nama;
+            pelangganHp = pelangganObj.noHp || "";
           }
         }
 
         const soldItems = state.cart.map(item => ({ ...item }));
-        for (const item of soldItems) {
+        const subtotal = soldItems.reduce((sum, i) => sum + (i.jumlah * i.hargaSatuan), 0);
+        const diskon = Math.min(subtotal, Math.max(0, Number(state.posDiskon || 0)));
+        const total = Math.max(0, subtotal - diskon);
+
+        for (let idx = 0; idx < soldItems.length; idx++) {
+          const item = soldItems[idx];
           const saved = await api("createPenjualan", {
+            trxId,
             tanggal,
             namaProduk: item.namaProduk,
             kategori: item.kategori,
             jumlah: item.jumlah,
             hargaSatuan: item.hargaSatuan,
+            hpp: item.hpp || 0,
+            diskon: idx === 0 ? diskon : 0,
             metodeBayar: state.posMetodeBayar,
-            pelangganId: finalPelangganId || ""
+            pelangganId: finalPelangganId || "",
+            cabang
           });
           state.data.Penjualan.unshift(saved);
         }
 
-        const total = soldItems.reduce((sum, i) => sum + (i.jumlah * i.hargaSatuan), 0);
+        // Tambah poin loyalitas pelanggan jika terdaftar
+        const poinPer = Number(state.data.Pengaturan?.poinPerNominal || 10000);
+        const poinDidapat = (pelangganObj && poinPer > 0) ? Math.floor(total / poinPer) : 0;
+        if (pelangganObj && poinDidapat > 0) {
+          const nextPoin = Number(pelangganObj.poin || 0) + poinDidapat;
+          try {
+            const updatedPel = await api("updatePelanggan", { id: pelangganObj.id, poin: nextPoin });
+            const pIdx = state.data.Pelanggan.findIndex(c => c.id === pelangganObj.id);
+            if (pIdx !== -1) state.data.Pelanggan[pIdx] = updatedPel;
+          } catch (_) {}
+        }
+
         state.receiptModal = {
+          trxId,
           items: soldItems,
+          subtotal,
+          diskon,
           total,
           metodeBayar: state.posMetodeBayar,
           pelangganNama,
           pelangganHp,
+          poinDidapat,
           tanggal,
           waktu,
           kasir: state.user.nama
         };
         state.cart = [];
+        state.posDiskon = 0;
         state.posPelangganId = "";
         state.posPelangganQuery = "";
         state.posPelangganNama = "";
@@ -522,47 +695,305 @@
       }
     }
 
-    // ==================== KALKULASI RINGKASAN & RFM ====================
-    function getRingkasanHarian(tanggal) {
-      const list = state.data.Penjualan.filter(p => p.tanggal === tanggal);
-      let totalOmzet = 0, totalItem = 0;
-      const byProduk = {}, byMetode = { Tunai: 0, QRIS: 0, Transfer: 0 };
+    function getRiwayatTrxFiltered(start, end, cabang = "Semua") {
+      const grouped = {};
+      state.data.Penjualan
+        .filter(p => p.tanggal >= start && p.tanggal <= end && (cabang === "Semua" || (p.cabang || "Pusat") === cabang))
+        .forEach(p => {
+          const key = p.trxId || p.id;
+          if (!grouped[key]) {
+            const pel = state.data.Pelanggan.find(c => c.id === p.pelangganId);
+            grouped[key] = {
+              trxId: key,
+              tanggal: p.tanggal,
+              waktu: p.createdAt ? new Date(p.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "-",
+              metodeBayar: p.metodeBayar,
+              pelangganId: p.pelangganId || "",
+              pelangganNama: pel?.nama || "Pelanggan Umum",
+              pelangganHp: pel?.noHp || "",
+              cabang: p.cabang || "Pusat",
+              items: [],
+              subtotal: 0,
+              diskon: 0,
+              total: 0
+            };
+          }
+          grouped[key].items.push({
+            id: p.id,
+            namaProduk: p.namaProduk,
+            kategori: p.kategori,
+            jumlah: Number(p.jumlah),
+            hargaSatuan: Number(p.hargaSatuan),
+            hpp: Number(p.hpp || 0)
+          });
+          grouped[key].subtotal += Number(p.jumlah) * Number(p.hargaSatuan);
+          grouped[key].diskon += Number(p.diskon || 0);
+          grouped[key].total = Math.max(0, grouped[key].subtotal - grouped[key].diskon);
+        });
+      return Object.values(grouped);
+    }
 
-      list.forEach(p => {
+    function getRiwayatTrxHariIni() {
+      const today = todayStr();
+      return getRiwayatTrxFiltered(today, today, "Semua");
+    }
+
+    function openReprintReceipt(trxId) {
+      const trx = getRiwayatTrxFiltered("2000-01-01", "2099-12-31", "Semua").find(t => t.trxId === trxId);
+      if (!trx) return;
+      state.receiptModal = {
+        ...trx,
+        poinDidapat: 0,
+        kasir: state.user.nama
+      };
+      render();
+    }
+
+    function openEditOrderModal(trxId) {
+      const trx = getRiwayatTrxFiltered("2000-01-01", "2099-12-31", "Semua").find(t => t.trxId === trxId);
+      if (!trx) return;
+      state.editOrderModal = {
+        trxId: trx.trxId,
+        tanggal: trx.tanggal,
+        metodeBayar: trx.metodeBayar,
+        pelangganId: trx.pelangganId || "",
+        diskon: trx.diskon || 0,
+        cabang: trx.cabang || "Pusat",
+        items: trx.items.map(i => ({ ...i })),
+        removedIds: []
+      };
+      render();
+    }
+
+    function closeEditOrderModal() {
+      state.editOrderModal = null;
+      render();
+    }
+
+    function editOrderChangeQty(idx, delta) {
+      const m = state.editOrderModal;
+      if (!m || !m.items[idx]) return;
+      m.items[idx].jumlah = Math.max(1, Number(m.items[idx].jumlah) + delta);
+      render();
+    }
+
+    function editOrderRemoveItem(idx) {
+      const m = state.editOrderModal;
+      if (!m || !m.items[idx]) return;
+      const item = m.items[idx];
+      if (item.id) m.removedIds.push(item.id);
+      m.items.splice(idx, 1);
+      render();
+    }
+
+    function editOrderAddItem(produkId) {
+      const m = state.editOrderModal;
+      if (!m || !produkId) return;
+      const p = state.data.Produk.find(x => x.id === produkId);
+      if (!p) return;
+      m.items.push({
+        id: null,
+        namaProduk: p.namaProduk,
+        kategori: p.kategori,
+        jumlah: 1,
+        hargaSatuan: Number(p.harga),
+        hpp: Number(p.hpp || 0)
+      });
+      render();
+    }
+
+    async function saveEditOrder(e) {
+      e.preventDefault();
+      const m = state.editOrderModal;
+      if (!m) return;
+      if (m.items.length === 0) {
+        const ok = await askConfirm("Hapus Orderan", "Semua item dihapus. Hapus seluruh orderan ini?");
+        if (!ok) return;
+        await voidTrx(m.trxId, true);
+        state.editOrderModal = null;
+        render();
+        return;
+      }
+
+      state.submitting = true;
+      render();
+      try {
+        // Hapus item yang dibuang
+        for (const remId of m.removedIds) {
+          await api("deletePenjualan", { id: remId });
+          state.data.Penjualan = state.data.Penjualan.filter(p => p.id !== remId);
+        }
+
+        const subtotal = m.items.reduce((s, i) => s + (Number(i.jumlah) * Number(i.hargaSatuan)), 0);
+        const diskon = Math.min(subtotal, Math.max(0, Number(m.diskon || 0)));
+
+        // Update item lama & buat item baru
+        for (let idx = 0; idx < m.items.length; idx++) {
+          const item = m.items[idx];
+          const payload = {
+            trxId: m.trxId,
+            tanggal: m.tanggal,
+            namaProduk: item.namaProduk,
+            kategori: item.kategori,
+            jumlah: Number(item.jumlah),
+            hargaSatuan: Number(item.hargaSatuan),
+            hpp: Number(item.hpp || 0),
+            diskon: idx === 0 ? diskon : 0,
+            metodeBayar: m.metodeBayar,
+            pelangganId: m.pelangganId || "",
+            cabang: m.cabang || "Pusat"
+          };
+          if (item.id) {
+            const saved = await api("updatePenjualan", { id: item.id, ...payload });
+            const pIdx = state.data.Penjualan.findIndex(p => p.id === saved.id);
+            if (pIdx !== -1) state.data.Penjualan[pIdx] = saved;
+          } else {
+            const created = await api("createPenjualan", payload);
+            state.data.Penjualan.unshift(created);
+          }
+        }
+
+        state.editOrderModal = null;
+        showToast("Orderan berhasil diperbarui!");
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        state.submitting = false;
+        render();
+      }
+    }
+
+    async function voidTrx(trxId, skipConfirm = false) {
+      if (!skipConfirm) {
+        const ok = await askConfirm("Hapus Orderan", `Hapus seluruh item pada orderan ${trxId}?`);
+        if (!ok) return;
+      }
+      try {
+        await api("deleteTrx", { trxId });
+        state.data.Penjualan = state.data.Penjualan.filter(p => (p.trxId || p.id) !== trxId);
+        showToast("Orderan berhasil dihapus.");
+        render();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    // ==================== KALKULASI OWNER DASHBOARD & RFM ====================
+    function getDateRangeForPeriode() {
+      if (state.filterPeriode === "7hari") return { start: daysAgoStr(6), end: todayStr() };
+      if (state.filterPeriode === "bulan") {
+        const now = new Date();
+        const start = new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("sv-SE");
+        return { start, end: todayStr() };
+      }
+      return { start: state.filterTanggal, end: state.filterTanggal };
+    }
+
+    function getRingkasanOwner() {
+      const { start, end } = getDateRangeForPeriode();
+      const matchCabang = (row) => state.filterCabang === "Semua" || (row.cabang || "Pusat") === state.filterCabang;
+      const sales = state.data.Penjualan.filter(p => p.tanggal >= start && p.tanggal <= end && matchCabang(p));
+      const expenses = state.data.Pengeluaran.filter(e => e.tanggal >= start && e.tanggal <= end && matchCabang(e));
+
+      let totalOmzet = 0, totalHpp = 0, totalDiskon = 0, totalItem = 0;
+      const trxSet = new Set();
+      const byProduk = {};
+      const byMetode = { Tunai: 0, QRIS: 0, Transfer: 0 };
+      const byJam = {};
+
+      sales.forEach(p => {
         const sub = Number(p.jumlah) * Number(p.hargaSatuan);
-        totalOmzet += sub;
+        const hppSub = Number(p.jumlah) * Number(p.hpp || 0);
+        const disc = Number(p.diskon || 0);
+        totalOmzet += sub - disc;
+        totalHpp += hppSub;
+        totalDiskon += disc;
         totalItem += Number(p.jumlah);
-        if (!byProduk[p.namaProduk]) byProduk[p.namaProduk] = { nama: p.namaProduk, qty: 0, omzet: 0 };
+        trxSet.add(p.trxId || p.id);
+
+        if (!byProduk[p.namaProduk]) byProduk[p.namaProduk] = { nama: p.namaProduk, qty: 0, omzet: 0, hpp: 0 };
         byProduk[p.namaProduk].qty += Number(p.jumlah);
         byProduk[p.namaProduk].omzet += sub;
-        if (byMetode[p.metodeBayar] !== undefined) byMetode[p.metodeBayar] += sub;
+        byProduk[p.namaProduk].hpp += hppSub;
+
+        if (byMetode[p.metodeBayar] !== undefined) byMetode[p.metodeBayar] += (sub - disc);
+
+        if (p.createdAt) {
+          const h = new Date(p.createdAt).getHours();
+          const label = String(h).padStart(2, "0") + ":00";
+          byJam[label] = (byJam[label] || 0) + (sub - disc);
+        }
       });
 
+      const totalPengeluaran = expenses.reduce((s, e) => s + Number(e.jumlah || 0), 0);
+      const labaBersih = totalOmzet - totalHpp - totalPengeluaran;
+      const jamRamai = Object.entries(byJam)
+        .map(([jam, omzet]) => ({ jam, omzet }))
+        .sort((a, b) => b.omzet - a.omzet)
+        .slice(0, 4);
+
       return {
+        start,
+        end,
         totalOmzet,
-        totalTransaksi: list.length,
+        totalHpp,
+        totalDiskon,
+        totalPengeluaran,
+        labaBersih,
+        totalTransaksi: trxSet.size,
         totalItem,
         produkTerlaris: Object.values(byProduk).sort((a, b) => b.qty - a.qty).slice(0, 5),
-        byMetode
+        byMetode,
+        jamRamai,
+        expenses
       };
+    }
+
+    function getShiftAudit(shift) {
+      const cabang = shift.cabang || "Pusat";
+      const salesTunai = state.data.Penjualan
+        .filter(p => p.tanggal === shift.tanggal && p.metodeBayar === "Tunai" && (p.cabang || "Pusat") === cabang)
+        .reduce((s, p) => s + (Number(p.jumlah) * Number(p.hargaSatuan)) - Number(p.diskon || 0), 0);
+      const expTunai = state.data.Pengeluaran
+        .filter(e => e.tanggal === shift.tanggal && e.metodeBayar === "Tunai" && (e.cabang || "Pusat") === cabang)
+        .reduce((s, e) => s + Number(e.jumlah || 0), 0);
+      const kasSeharusnya = Number(shift.kasAwal || 0) + salesTunai - expTunai;
+      const hasAktual = shift.kasAkhirAktual !== "" && shift.kasAkhirAktual !== null && shift.kasAkhirAktual !== undefined;
+      const selisih = hasAktual ? Number(shift.kasAkhirAktual) - kasSeharusnya : null;
+      return { salesTunai, expTunai, kasSeharusnya, hasAktual, selisih };
     }
 
     function getRfmPelanggan() {
       const today = new Date(todayStr());
       return state.data.Pelanggan.map(c => {
-        const trx = state.data.Penjualan.filter(p => p.pelangganId === c.id);
-        const frequency = trx.length;
-        const monetary = trx.reduce((s, p) => s + (Number(p.jumlah) * Number(p.hargaSatuan)), 0);
+        const trxRows = state.data.Penjualan.filter(p => p.pelangganId === c.id);
+        const trxSet = new Set(trxRows.map(p => p.trxId || p.id));
+        const frequency = trxSet.size;
+        const monetary = trxRows.reduce((s, p) => s + (Number(p.jumlah) * Number(p.hargaSatuan)) - Number(p.diskon || 0), 0);
+
         let recencyDays = null;
-        if (trx.length > 0) {
-          const latestDate = trx.map(t => t.tanggal).sort().reverse()[0];
+        if (trxRows.length > 0) {
+          const latestDate = trxRows.map(t => t.tanggal).sort().reverse()[0];
           recencyDays = Math.max(0, Math.round((today - new Date(latestDate)) / (1000 * 60 * 60 * 24)));
         }
+
+        // Menu favorit
+        const favMap = {};
+        trxRows.forEach(p => {
+          favMap[p.namaProduk] = (favMap[p.namaProduk] || 0) + Number(p.jumlah);
+        });
+        const favEntry = Object.entries(favMap).sort((a, b) => b[1] - a[1])[0];
+        const menuFavorit = favEntry ? favEntry[0] : "";
+
+        // Follow up terakhir
+        const followUps = state.data.LogFollowUp.filter(f => f.pelangganId === c.id);
+        const lastFollowUp = followUps[0] || null;
+
         let segmen = "Baru";
         if (frequency >= 3 && monetary >= 50000) segmen = "Setia";
         else if (recencyDays !== null && recencyDays > 7) segmen = "Jarang";
 
-        return { ...c, recencyDays, frequency, monetary, segmen };
+        return { ...c, recencyDays, frequency, monetary, segmen, menuFavorit, lastFollowUp };
       }).sort((a, b) => b.monetary - a.monetary);
     }
 
@@ -578,8 +1009,8 @@
       app.innerHTML = `
         <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-5 py-3.5 flex items-center justify-between no-print">
           <div>
-            <h1 class="text-lg font-bold text-slate-900 tracking-tight">${escapeHtml(APP_NAME)}</h1>
-            <p class="text-xs text-slate-500">${escapeHtml(state.user.nama)} • <span class="capitalize font-medium text-emerald-600">${escapeHtml(state.user.role)}</span></p>
+            <h1 class="text-lg font-bold text-slate-900 tracking-tight">${escapeHtml(getStoreName())}</h1>
+            <p class="text-xs text-slate-500">${escapeHtml(state.user.nama)} • <span class="capitalize font-medium text-emerald-600">${escapeHtml(state.user.role)} (${escapeHtml(state.user.cabang || "Pusat")})</span></p>
           </div>
           <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">${todayStr()}</span>
         </header>
@@ -590,13 +1021,15 @@
 
         <nav class="sticky bottom-0 z-30 bg-white border-t border-slate-200 px-2 py-2 grid grid-cols-5 gap-1 no-print">
           ${renderNavBtn("pos", "Kasir", "M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z")}
-          ${renderNavBtn("ringkasan", "Omzet", "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z")}
+          ${renderNavBtn("ringkasan", "Owner", "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z")}
           ${renderNavBtn("pelanggan", "CRM", "M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z")}
           ${renderNavBtn("shift", "Shift", "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z")}
           ${renderNavBtn("menu", "Menu", "M4 6h16M4 12h16M4 18h16")}
         </nav>
 
         ${state.modalForm ? renderModalForm() : ""}
+        ${state.editOrderModal ? renderEditOrderModal() : ""}
+        ${state.nativePrinterModal ? renderNativePrinterModal() : ""}
         ${state.receiptModal ? renderReceiptModal() : ""}
       `;
     }
@@ -628,7 +1061,7 @@
           <div class="mb-8 text-center">
             <div class="w-14 h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md text-2xl font-bold">🍡</div>
             <h1 class="text-2xl font-bold text-slate-900">${escapeHtml(APP_NAME)}</h1>
-            <p class="text-sm text-slate-500 mt-1">POS, Cetak Struk Thermal & CRM Pelanggan</p>
+            <p class="text-sm text-slate-500 mt-1">POS, Audit Kas, Cetak Struk & CRM WhatsApp • <span class="font-semibold text-emerald-600">v${APP_VERSION}</span></p>
           </div>
           <form id="login-form" class="space-y-4">
             <div>
@@ -685,10 +1118,13 @@
       const produkAktif = state.data.Produk.filter(p => p.aktif);
       const kategoris = ["Semua", ...new Set(produkAktif.map(p => p.kategori))];
       const filteredProduk = produkAktif.filter(p => state.filterKategoriPos === "Semua" || p.kategori === state.filterKategoriPos);
-      const totalCart = state.cart.reduce((s, i) => s + (i.jumlah * i.hargaSatuan), 0);
+      const subtotalCart = state.cart.reduce((s, i) => s + (i.jumlah * i.hargaSatuan), 0);
+      const diskonCart = Math.min(subtotalCart, Math.max(0, Number(state.posDiskon || 0)));
+      const totalCart = Math.max(0, subtotalCart - diskonCart);
       const selectedPelanggan = state.posPelangganId
         ? state.data.Pelanggan.find(c => c.id === state.posPelangganId)
         : null;
+      const riwayatTrx = getRiwayatTrxHariIni();
 
       return `
         <div class="space-y-4">
@@ -700,18 +1136,29 @@
           </div>
 
           <!-- Grid Menu Cilok -->
-          <div class="grid grid-cols-2 gap-2.5">
-            ${filteredProduk.map(p => `
-              <button onclick="addToCart('${p.id}')" class="bg-white p-3.5 rounded-2xl border border-slate-200/80 text-left hover:border-emerald-500 active:scale-95 transition">
-                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${escapeHtml(p.kategori)}</span>
-                <h4 class="text-sm font-bold text-slate-900 mt-1.5 line-clamp-2">${escapeHtml(p.namaProduk)}</h4>
-                <p class="text-xs font-bold text-emerald-600 mt-1">${formatRupiah(p.harga)}</p>
-              </button>
-            `).join("")}
-          </div>
+          ${filteredProduk.length === 0 ? `<div class="bg-white p-6 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada menu aktif. Tambahkan di tab Menu.</div>` : `
+            <div class="grid grid-cols-2 gap-2.5">
+              ${filteredProduk.map(p => `
+                <button onclick="addToCart('${p.id}')" class="bg-white p-3.5 rounded-2xl border border-slate-200/80 text-left hover:border-emerald-500 active:scale-95 transition">
+                  <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${escapeHtml(p.kategori)}</span>
+                  <h4 class="text-sm font-bold text-slate-900 mt-1.5 line-clamp-2">${escapeHtml(p.namaProduk)}</h4>
+                  <p class="text-xs font-bold text-emerald-600 mt-1">${formatRupiah(p.harga)}</p>
+                </button>
+              `).join("")}
+            </div>
+          `}
 
           <!-- Keranjang & Pembayaran -->
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+            ${hasNativeBtPlugin() ? `
+              <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
+                </div>
+                <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
+              </div>
+            ` : ""}
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-bold text-slate-900">Keranjang Pesanan</h3>
               ${state.cart.length > 0 ? `<button onclick="clearCart()" class="text-xs text-rose-500 font-medium">Kosongkan</button>` : ""}
@@ -738,14 +1185,17 @@
                 <!-- Pilihan / Input Cepat Pelanggan -->
                 <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2">
                   <div class="flex items-center justify-between">
-                    <label class="text-[11px] font-semibold text-slate-600">Pelanggan (untuk Struk & RFM)</label>
+                    <label class="text-[11px] font-semibold text-slate-600">Pelanggan (Struk, Poin & CRM)</label>
                     ${state.posPelangganId ? `<button onclick="clearPosPelanggan()" class="text-[11px] text-rose-500 font-semibold">Ganti</button>` : ""}
                   </div>
 
                   ${state.posPelangganId ? `
-                    <div class="flex items-center justify-between bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
-                      <span class="text-xs font-bold text-emerald-800">${escapeHtml(selectedPelanggan?.nama || "Terpilih")}</span>
-                      <span class="text-[11px] text-emerald-600">${escapeHtml(selectedPelanggan?.noHp || "")}</span>
+                    <div class="bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg space-y-1">
+                      <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-emerald-800">${escapeHtml(selectedPelanggan?.nama || "Terpilih")} (${Number(selectedPelanggan?.poin || 0)} poin)</span>
+                        <span class="text-[11px] text-emerald-600">${escapeHtml(selectedPelanggan?.noHp || "")}</span>
+                      </div>
+                      ${selectedPelanggan?.catatanPreferensi ? `<p class="text-[11px] text-emerald-700 italic">Selera: ${escapeHtml(selectedPelanggan.catatanPreferensi)}</p>` : ""}
                     </div>
                   ` : `
                     <input id="pos-pelanggan-search" type="text" value="${escapeHtml(state.posPelangganQuery)}" oninput="onSearchPosPelanggan(this.value)" placeholder="Cari nama atau ketik No. HP..." class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs bg-white">
@@ -757,11 +1207,17 @@
                   `}
                 </div>
 
-                <div>
-                  <label class="block text-[11px] font-semibold text-slate-500 mb-1">Metode Bayar</label>
-                  <select onchange="state.posMetodeBayar = this.value" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50">
-                    ${["Tunai", "QRIS", "Transfer"].map(m => `<option value="${m}" ${state.posMetodeBayar === m ? "selected" : ""}>${m}</option>`).join("")}
-                  </select>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-500 mb-1">Metode Bayar</label>
+                    <select onchange="state.posMetodeBayar = this.value" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50">
+                      ${["Tunai", "QRIS", "Transfer"].map(m => `<option value="${m}" ${state.posMetodeBayar === m ? "selected" : ""}>${m}</option>`).join("")}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-500 mb-1">Diskon (Rp)</label>
+                    <input type="number" min="0" value="${state.posDiskon || ""}" placeholder="0" onchange="state.posDiskon = Number(this.value || 0); render();" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50">
+                  </div>
                 </div>
 
                 <div class="flex items-center justify-between pt-1">
@@ -775,29 +1231,81 @@
               </div>
             `}
           </div>
+
+          <!-- Riwayat Struk Hari Ini -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
+            <button onclick="state.showRiwayatTrx = !state.showRiwayatTrx; render();" class="w-full flex items-center justify-between text-left">
+              <span class="text-sm font-bold text-slate-900">Struk Hari Ini (${riwayatTrx.length})</span>
+              <span class="text-xs font-semibold text-emerald-600">${state.showRiwayatTrx ? "Tutup" : "Lihat / Cetak Ulang"}</span>
+            </button>
+            ${state.showRiwayatTrx ? `
+              <div class="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                ${riwayatTrx.length === 0 ? `<p class="text-xs text-slate-400 text-center py-2">Belum ada transaksi hari ini.</p>` : riwayatTrx.map(t => `
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(t.pelangganNama)} • ${escapeHtml(t.metodeBayar)}</p>
+                      <p class="text-[11px] text-slate-500">${escapeHtml(t.waktu)} • ${t.items.length} menu • <b class="text-emerald-700">${formatRupiah(t.total)}</b></p>
+                    </div>
+                    <div class="flex gap-1.5 shrink-0">
+                      <button onclick="openReprintReceipt('${escapeHtml(t.trxId)}')" class="px-2 py-1 text-[11px] font-semibold bg-white border border-slate-200 rounded-lg text-slate-700">Struk</button>
+                      <button onclick="openEditOrderModal('${escapeHtml(t.trxId)}')" class="px-2 py-1 text-[11px] font-semibold bg-amber-50 text-amber-700 rounded-lg">Edit</button>
+                      <button onclick="voidTrx('${escapeHtml(t.trxId)}')" class="px-2 py-1 text-[11px] font-semibold bg-rose-50 text-rose-600 rounded-lg">Hapus</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+          </div>
         </div>
       `;
     }
 
-    // ==================== TAB 2: RINGKASAN OMZET ====================
+    // ==================== TAB 2: OWNER DASHBOARD & PENGELUARAN ====================
     function renderTabRingkasan() {
-      const r = getRingkasanHarian(state.filterTanggal);
+      const r = getRingkasanOwner();
+      const cabangs = ["Semua", ...new Set([
+        "Pusat",
+        ...state.data.Users.map(u => u.cabang).filter(Boolean),
+        ...state.data.Penjualan.map(p => p.cabang).filter(Boolean)
+      ])];
+
       return `
         <div class="space-y-4">
-          <div class="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200/80">
-            <span class="text-xs font-semibold text-slate-500">Tanggal Laporan</span>
-            <input type="date" value="${state.filterTanggal}" onchange="state.filterTanggal = this.value; render();" class="text-sm font-semibold text-slate-800 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-          </div>
-
-          <div class="bg-emerald-600 text-white p-5 rounded-2xl shadow-sm">
-            <p class="text-xs font-medium text-emerald-100">Total Omzet Harian</p>
-            <h2 class="text-3xl font-bold mt-1 tracking-tight">${formatRupiah(r.totalOmzet)}</h2>
-            <div class="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-emerald-500/50">
-              <div><p class="text-[11px] text-emerald-100">Item Baris</p><p class="text-base font-semibold">${r.totalTransaksi}</p></div>
-              <div><p class="text-[11px] text-emerald-100">Porsi Terjual</p><p class="text-base font-semibold">${r.totalItem} porsi</p></div>
+          <!-- Filter Periode & Cabang -->
+          <div class="bg-white p-3 rounded-2xl border border-slate-200/80 space-y-2.5">
+            <div class="grid grid-cols-3 gap-1.5">
+              ${[["hari", "Hari Ini"], ["7hari", "7 Hari"], ["bulan", "Bulan Ini"]].map(([val, lbl]) => `
+                <button onclick="state.filterPeriode = '${val}'; render();" class="py-1.5 text-xs font-semibold rounded-xl transition ${state.filterPeriode === val ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}">${lbl}</button>
+              `).join("")}
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              ${state.filterPeriode === "hari"
+                ? `<input type="date" value="${state.filterTanggal}" onchange="state.filterTanggal = this.value; render();" class="flex-1 text-xs font-semibold text-slate-800 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">`
+                : `<span class="text-xs text-slate-500 font-medium">${r.start} s/d ${r.end}</span>`
+              }
+              ${cabangs.length > 2 ? `
+                <select onchange="state.filterCabang = this.value; render();" class="text-xs font-semibold bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
+                  ${cabangs.map(c => `<option value="${escapeHtml(c)}" ${state.filterCabang === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+                </select>
+              ` : ""}
             </div>
           </div>
 
+          <!-- Kartu Laba Bersih Owner -->
+          <div class="bg-emerald-600 text-white p-5 rounded-2xl shadow-sm">
+            <div class="flex items-center justify-between">
+              <p class="text-xs font-medium text-emerald-100">Estimasi Laba Bersih</p>
+              <span class="text-[11px] bg-emerald-500/50 px-2 py-0.5 rounded-lg">${r.totalTransaksi} struk • ${r.totalItem} porsi</span>
+            </div>
+            <h2 class="text-3xl font-bold mt-1 tracking-tight">${formatRupiah(r.labaBersih)}</h2>
+            <div class="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-emerald-500/50 text-xs">
+              <div><p class="text-[10px] text-emerald-100">Omzet</p><p class="font-bold truncate">${formatRupiah(r.totalOmzet)}</p></div>
+              <div><p class="text-[10px] text-emerald-100">Modal (HPP)</p><p class="font-bold truncate">${formatRupiah(r.totalHpp)}</p></div>
+              <div><p class="text-[10px] text-emerald-100">Pengeluaran</p><p class="font-bold truncate">${formatRupiah(r.totalPengeluaran)}</p></div>
+            </div>
+          </div>
+
+          <!-- Metode Bayar -->
           <div class="grid grid-cols-3 gap-2.5">
             ${["Tunai", "QRIS", "Transfer"].map(m => `
               <div class="bg-white p-3 rounded-2xl border border-slate-200/80">
@@ -807,9 +1315,24 @@
             `).join("")}
           </div>
 
+          <!-- Jam Ramai & Menu Terlaris -->
+          ${r.jamRamai.length > 0 ? `
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
+              <h3 class="text-sm font-bold text-slate-900 mb-2.5">Jam Ramai Penjualan</h3>
+              <div class="grid grid-cols-2 gap-2">
+                ${r.jamRamai.map(j => `
+                  <div class="bg-slate-50 px-3 py-2 rounded-xl flex items-center justify-between text-xs">
+                    <span class="font-bold text-slate-700">${j.jam}</span>
+                    <span class="font-semibold text-emerald-700">${formatRupiah(j.omzet)}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
-            <h3 class="text-sm font-bold text-slate-900 mb-3">Menu Cilok Terlaris</h3>
-            ${r.produkTerlaris.length === 0 ? `<p class="text-xs text-slate-400 py-4 text-center">Belum ada penjualan pada tanggal ini.</p>` : `
+            <h3 class="text-sm font-bold text-slate-900 mb-3">Menu Terlaris & Profit</h3>
+            ${r.produkTerlaris.length === 0 ? `<p class="text-xs text-slate-400 py-4 text-center">Belum ada penjualan pada periode ini.</p>` : `
               <div class="space-y-3">
                 ${r.produkTerlaris.map((p, idx) => `
                   <div class="flex items-center justify-between">
@@ -817,7 +1340,7 @@
                       <span class="w-6 h-6 rounded-full ${idx === 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'} text-xs font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
                       <div class="truncate">
                         <p class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(p.nama)}</p>
-                        <p class="text-xs text-slate-500">${p.qty} porsi</p>
+                        <p class="text-xs text-slate-500">${p.qty} porsi • Laba ${formatRupiah(p.omzet - p.hpp)}</p>
                       </div>
                     </div>
                     <span class="text-sm font-bold text-slate-900 shrink-0">${formatRupiah(p.omzet)}</span>
@@ -826,30 +1349,105 @@
               </div>
             `}
           </div>
+
+          <!-- Pengeluaran / Kas Keluar -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+            ${hasNativeBtPlugin() ? `
+              <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
+                </div>
+                <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
+              </div>
+            ` : ""}
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900">Pengeluaran Operasional</h3>
+              <button onclick="openModal('pengeluaran', 'create')" class="bg-rose-600 text-white text-xs font-semibold px-3 py-1.5 rounded-xl">+ Pengeluaran</button>
+            </div>
+            ${r.expenses.length === 0 ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada pengeluaran pada periode ini.</p>` : `
+              <div class="space-y-2">
+                ${r.expenses.map(e => `
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(e.keterangan)}</p>
+                      <p class="text-[11px] text-slate-500">${escapeHtml(e.tanggal)} • ${escapeHtml(e.kategori)} (${escapeHtml(e.metodeBayar)})</p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="text-xs font-bold text-rose-600">${formatRupiah(e.jumlah)}</span>
+                      <button onclick="openModal('pengeluaran', 'edit', '${e.id}')" class="text-[11px] text-slate-500">Edit</button>
+                      <button onclick="deleteItem('Pengeluaran', '${e.id}')" class="text-[11px] text-rose-500">Hapus</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            `}
+          </div>
+
+          <!-- Riwayat Orderan (Edit / Hapus) -->
+          ${(() => {
+            const orders = getRiwayatTrxFiltered(r.start, r.end, state.filterCabang);
+            return `
+              <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                <button onclick="state.showRiwayatOwner = !state.showRiwayatOwner; render();" class="w-full flex items-center justify-between text-left">
+                  <span class="text-sm font-bold text-slate-900">Riwayat Orderan (${orders.length})</span>
+                  <span class="text-xs font-semibold text-emerald-600">${state.showRiwayatOwner ? "Tutup" : "Buka"}</span>
+                </button>
+                ${state.showRiwayatOwner ? `
+                  <div class="space-y-2 border-t border-slate-100 pt-3">
+                    ${orders.length === 0 ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada orderan pada periode ini.</p>` : orders.map(t => `
+                      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                          <div class="min-w-0">
+                            <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(t.pelangganNama)} • ${escapeHtml(t.metodeBayar)}</p>
+                            <p class="text-[11px] text-slate-500">${escapeHtml(t.tanggal)} ${escapeHtml(t.waktu)} • ${escapeHtml(t.trxId)}</p>
+                          </div>
+                          <span class="text-xs font-bold text-emerald-700 shrink-0">${formatRupiah(t.total)}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-600">${t.items.map(i => `${escapeHtml(i.namaProduk)} (${i.jumlah}x)`).join(", ")}</p>
+                        <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-200/60">
+                          <button onclick="openReprintReceipt('${escapeHtml(t.trxId)}')" class="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-200 rounded-lg text-slate-700">Struk</button>
+                          <button onclick="openEditOrderModal('${escapeHtml(t.trxId)}')" class="px-2.5 py-1 text-[11px] font-semibold bg-amber-50 text-amber-700 rounded-lg">Edit Orderan</button>
+                          <button onclick="voidTrx('${escapeHtml(t.trxId)}')" class="px-2.5 py-1 text-[11px] font-semibold bg-rose-50 text-rose-600 rounded-lg">Hapus</button>
+                        </div>
+                      </div>
+                    `).join("")}
+                  </div>
+                ` : ""}
+              </div>
+            `;
+          })()}
         </div>
       `;
     }
 
-    // ==================== TAB 3: CRM & RFM PELANGGAN ====================
+    // ==================== TAB 3: CRM & FOLLOW-UP WHATSAPP ====================
     function buildPelangganListHtml() {
       const q = state.searchPelanggan.trim().toLowerCase();
-      const list = getRfmPelanggan().filter(c => !q || c.nama.toLowerCase().includes(q) || (c.noHp || "").includes(q));
+      const list = getRfmPelanggan().filter(c => {
+        const matchText = !q || c.nama.toLowerCase().includes(q) || (c.noHp || "").includes(q);
+        const matchSeg = state.filterSegmenCrm === "Semua" || c.segmen === state.filterSegmenCrm;
+        return matchText && matchSeg;
+      });
       if (list.length === 0) {
-        return `<p class="text-xs text-slate-400 text-center py-8">Belum ada data pelanggan.</p>`;
+        return `<p class="text-xs text-slate-400 text-center py-8">Tidak ada data pelanggan yang cocok.</p>`;
       }
       return `
         <div class="space-y-2.5">
           ${list.map(c => `
             <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
-              <div class="flex items-start justify-between">
-                <div>
-                  <div class="flex items-center gap-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
                     <h4 class="text-sm font-bold text-slate-900">${escapeHtml(c.nama)}</h4>
                     <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${c.segmen === 'Setia' ? 'bg-emerald-100 text-emerald-700' : c.segmen === 'Jarang' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}">${c.segmen}</span>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 text-sky-700">${Number(c.poin || 0)} poin</span>
                   </div>
-                  <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(c.noHp || "Tanpa No. HP")}</p>
+                  <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(c.noHp || "Tanpa No. HP")}${c.alamat ? ` • ${escapeHtml(c.alamat)}` : ""}</p>
+                  ${c.catatanPreferensi ? `<p class="text-[11px] text-slate-600 mt-1 bg-slate-50 px-2 py-1 rounded-lg">Selera: ${escapeHtml(c.catatanPreferensi)}</p>` : ""}
+                  ${c.menuFavorit ? `<p class="text-[11px] text-emerald-700 mt-1">Favorit: <b>${escapeHtml(c.menuFavorit)}</b></p>` : ""}
                 </div>
-                <button onclick="openModal('pelanggan', 'edit', '${c.id}')" class="text-xs text-slate-500 hover:text-emerald-600 font-medium">Edit</button>
+                <button onclick="openModal('pelanggan', 'edit', '${c.id}')" class="text-xs text-slate-500 hover:text-emerald-600 font-medium shrink-0">Edit</button>
               </div>
               <div class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-slate-100 text-center">
                 <div>
@@ -858,12 +1456,16 @@
                 </div>
                 <div>
                   <p class="text-[10px] text-slate-400">Frequency</p>
-                  <p class="text-xs font-bold text-slate-800">${c.frequency}x beli</p>
+                  <p class="text-xs font-bold text-slate-800">${c.frequency}x struk</p>
                 </div>
                 <div>
                   <p class="text-[10px] text-slate-400">Monetary</p>
                   <p class="text-xs font-bold text-emerald-700">${formatRupiah(c.monetary)}</p>
                 </div>
+              </div>
+              <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100">
+                <span class="text-[11px] text-slate-400 truncate">${c.lastFollowUp ? `Disapa: ${escapeHtml(c.lastFollowUp.tanggal)}` : "Belum pernah di-follow up"}</span>
+                ${c.noHp ? `<button onclick="followUpWhatsApp('${c.id}')" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl shrink-0">Sapa WA</button>` : `<span class="text-[11px] text-slate-400">Isi No. HP untuk WA</span>`}
               </div>
             </div>
           `).join("")}
@@ -872,11 +1474,24 @@
     }
 
     function renderTabPelanggan() {
+      const all = getRfmPelanggan();
+      const counts = {
+        Semua: all.length,
+        Setia: all.filter(c => c.segmen === "Setia").length,
+        Jarang: all.filter(c => c.segmen === "Jarang").length,
+        Baru: all.filter(c => c.segmen === "Baru").length
+      };
       return `
         <div class="space-y-4">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold text-slate-900">CRM & RFM Pelanggan</h2>
+            <h2 class="text-base font-bold text-slate-900">CRM & Follow-Up WA</h2>
             <button onclick="openModal('pelanggan', 'create')" class="bg-emerald-600 text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Pelanggan</button>
+          </div>
+
+          <div class="grid grid-cols-4 gap-1.5">
+            ${["Semua", "Setia", "Jarang", "Baru"].map(seg => `
+              <button onclick="state.filterSegmenCrm = '${seg}'; render();" class="py-2 px-1 rounded-xl text-[11px] font-semibold transition ${state.filterSegmenCrm === seg ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">${seg} (${counts[seg]})</button>
+            `).join("")}
           </div>
 
           <input id="crm-pelanggan-search" type="text" value="${escapeHtml(state.searchPelanggan)}" oninput="onSearchCrmPelanggan(this.value)" placeholder="Cari nama atau No. HP pelanggan..." class="w-full px-4 py-2.5 bg-white rounded-xl border border-slate-200 text-sm">
@@ -886,13 +1501,38 @@
       `;
     }
 
-    // ==================== TAB 4: CATATAN SHIFT ====================
+    async function followUpWhatsApp(pelangganId) {
+      const c = getRfmPelanggan().find(x => x.id === pelangganId);
+      if (!c) return;
+      const wa = normalizeWaPhone(c.noHp);
+      if (!wa) return showToast("Nomor HP tidak valid.", "error");
+
+      const favText = c.menuFavorit ? ` Menu favorit *${c.menuFavorit}* hari ini ready hangat lho!` : " Hari ini lapak kami buka dengan cilok hangat!";
+      const msg = `Halo Kak ${c.nama}, apa kabar? Dari *${getStoreName()}* nih.${favText} Yuk mampir atau pesan lagi, ada poin member (${Number(c.poin || 0)} poin) yang bisa dikumpulin!`;
+      window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, "_blank");
+
+      try {
+        const log = await api("createLogFollowUp", {
+          pelangganId: c.id,
+          tanggal: todayStr(),
+          jenis: "Sapa WA",
+          catatan: `Follow-up segmen ${c.segmen}`
+        });
+        state.data.LogFollowUp.unshift(log);
+        showToast("Tercatat di LogFollowUp!");
+        render();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    // ==================== TAB 4: SHIFT & AUDIT UANG LACI ====================
     function renderTabShift() {
       const list = state.data.CatatanShift.filter(s => !state.filterTanggal || s.tanggal === state.filterTanggal);
       return `
         <div class="space-y-4">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold text-slate-900">Catatan Shift</h2>
+            <h2 class="text-base font-bold text-slate-900">Shift & Audit Kas Laci</h2>
             <button onclick="openModal('shift', 'create')" class="bg-emerald-600 text-white text-xs font-semibold px-3.5 py-2 rounded-xl">+ Catatan Shift</button>
           </div>
           <div class="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200/80">
@@ -901,34 +1541,63 @@
           </div>
           ${list.length === 0 ? `<div class="bg-white p-8 rounded-2xl border border-slate-200/80 text-center"><p class="text-sm font-semibold text-slate-700">Belum ada catatan shift</p></div>` : `
             <div class="space-y-3">
-              ${list.map(s => `
-                <div class="bg-white p-4 rounded-2xl border border-slate-200/80">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">Shift ${escapeHtml(s.shift)}</span>
-                    <span class="text-xs text-slate-400">${escapeHtml(s.tanggal)}</span>
+              ${list.map(s => {
+                const audit = getShiftAudit(s);
+                return `
+                  <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">Shift ${escapeHtml(s.shift)} • ${escapeHtml(s.cabang || "Pusat")}</span>
+                      <span class="text-xs text-slate-400">${escapeHtml(s.tanggal)}</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl">
+                      <div><span class="text-slate-500">Kas Awal:</span> <b class="text-slate-800">${formatRupiah(s.kasAwal)}</b></div>
+                      <div><span class="text-slate-500">Jual Tunai:</span> <b class="text-emerald-700">+${formatRupiah(audit.salesTunai)}</b></div>
+                      <div><span class="text-slate-500">Keluar Tunai:</span> <b class="text-rose-600">-${formatRupiah(audit.expTunai)}</b></div>
+                      <div><span class="text-slate-500">Kas Sistem:</span> <b class="text-slate-900">${formatRupiah(audit.kasSeharusnya)}</b></div>
+                    </div>
+                    ${audit.hasAktual ? `
+                      <div class="flex items-center justify-between px-3 py-2 rounded-xl text-xs ${audit.selisih === 0 ? 'bg-emerald-50 text-emerald-800' : audit.selisih > 0 ? 'bg-sky-50 text-sky-800' : 'bg-rose-50 text-rose-800'}">
+                        <span>Kas Fisik: <b>${formatRupiah(s.kasAkhirAktual)}</b></span>
+                        <span>Selisih: <b>${audit.selisih === 0 ? "Pas" : formatRupiah(audit.selisih)}</b></span>
+                      </div>
+                    ` : `<p class="text-[11px] text-amber-600 font-medium">Klik Edit / Tutup Shift untuk input uang fisik di laci.</p>`}
+                    <p class="text-sm text-slate-700 bg-slate-50 p-3 rounded-xl">${escapeHtml(s.catatan)}</p>
+                    <div class="flex justify-end gap-3 pt-2 border-t border-slate-100">
+                      <button onclick="openModal('shift', 'edit', '${s.id}')" class="text-xs font-semibold text-emerald-600">${audit.hasAktual ? "Edit" : "Tutup Shift"}</button>
+                      <button onclick="deleteItem('CatatanShift', '${s.id}')" class="text-xs font-medium text-rose-500">Hapus</button>
+                    </div>
                   </div>
-                  <p class="text-xs text-slate-500">Kas Awal: <b class="text-slate-800">${formatRupiah(s.kasAwal)}</b></p>
-                  <p class="text-sm text-slate-700 mt-2 bg-slate-50 p-3 rounded-xl">${escapeHtml(s.catatan)}</p>
-                  <div class="flex justify-end gap-3 mt-3 pt-2 border-t border-slate-100">
-                    <button onclick="openModal('shift', 'edit', '${s.id}')" class="text-xs font-medium text-slate-500">Edit</button>
-                    <button onclick="deleteItem('CatatanShift', '${s.id}')" class="text-xs font-medium text-rose-500">Hapus</button>
-                  </div>
-                </div>
-              `).join("")}
+                `;
+              }).join("")}
             </div>
           `}
         </div>
       `;
     }
 
-    // ==================== TAB 5: MENU, KELOLA PRODUK & PROFIL ====================
+    // ==================== TAB 5: MENU, PENGATURAN & PRINTER ====================
+    async function toggleProdukAktif(id) {
+      const p = state.data.Produk.find(x => x.id === id);
+      if (!p) return;
+      try {
+        const saved = await api("updateProduk", { id: p.id, aktif: !p.aktif });
+        const idx = state.data.Produk.findIndex(x => x.id === saved.id);
+        if (idx !== -1) state.data.Produk[idx] = saved;
+        showToast(`${saved.namaProduk} ${saved.aktif ? "diaktifkan" : "ditandai habis"}.`);
+        render();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
     function renderTabMenu() {
       const isAdmin = state.user.role === "admin";
+      const cfg = state.data.Pengaturan || {};
       return `
         <div class="space-y-5">
           <div class="bg-white p-5 rounded-2xl border border-slate-200/80">
             <h3 class="text-base font-bold text-slate-900">${escapeHtml(state.user.nama)}</h3>
-            <p class="text-xs text-slate-500 mt-0.5">@${escapeHtml(state.user.username)} • <span class="capitalize font-semibold text-emerald-600">${escapeHtml(state.user.role)}</span></p>
+            <p class="text-xs text-slate-500 mt-0.5">@${escapeHtml(state.user.username)} • <span class="capitalize font-semibold text-emerald-600">${escapeHtml(state.user.role)} (${escapeHtml(state.user.cabang || "Pusat")})</span> • v${APP_VERSION}</p>
             <div class="flex gap-2 mt-4">
               <button onclick="openModal('password', 'create')" class="flex-1 py-2.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-xl">Ganti Password</button>
               <button onclick="handleLogout()" class="flex-1 py-2.5 text-xs font-semibold bg-rose-50 text-rose-600 rounded-xl">Keluar</button>
@@ -936,6 +1605,15 @@
           </div>
 
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+            ${hasNativeBtPlugin() ? `
+              <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
+                </div>
+                <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
+              </div>
+            ` : ""}
             <div class="flex items-center justify-between">
               <div>
                 <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth BLE (58mm)</h3>
@@ -946,6 +1624,7 @@
                 : `<button onclick="connectBluetoothPrinter()" ${state.btPrinter.connecting ? "disabled" : ""} class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.connecting ? "Menghubungkan..." : "Hubungkan"}</button>`
               }
             </div>
+            ${state.btPrinter.lastError ? `<p class="text-[11px] text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-lg">${escapeHtml(state.btPrinter.lastError)}</p>` : ""}
             <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between">
               <div>
                 <h4 class="text-xs font-bold text-slate-800">Printer Serial / COM / USB (PC)</h4>
@@ -956,10 +1635,18 @@
                 : `<button onclick="connectSerialPrinter()" ${state.serialPrinter.connecting ? "disabled" : ""} class="px-3 py-1.5 text-xs font-semibold bg-slate-800 text-white rounded-xl disabled:opacity-60">${state.serialPrinter.connecting ? "Menghubungkan..." : "Pilih Port"}</button>`
               }
             </div>
-            <p class="text-[11px] text-slate-400">Tips HP Android (EPPOS/Panda/Zjiang Bluetooth Classic): gunakan tombol <b>RawBT (HP)</b> pada modal struk.</p>
+            <p class="text-[11px] text-slate-400">Tips HP Android (EPPOS/Panda/Zjiang Bluetooth Classic): gunakan tombol <b>RawBT (Android)</b> atau <b>Kirim WA</b> pada modal struk.</p>
           </div>
 
           ${isAdmin ? `
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900">Pengaturan Toko & Struk</h3>
+                <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(cfg.namaToko || APP_NAME)} • 1 poin / ${formatRupiah(cfg.poinPerNominal || 10000)}</p>
+              </div>
+              <button onclick="openModal('pengaturan', 'edit')" class="px-3 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-xl">Ubah</button>
+            </div>
+
             <div class="space-y-3">
               <div class="flex items-center justify-between">
                 <h3 class="text-sm font-bold text-slate-900">Kelola Menu Cilok</h3>
@@ -967,14 +1654,15 @@
               </div>
               <div class="space-y-2">
                 ${state.data.Produk.map(p => `
-                  <div class="bg-white p-3.5 rounded-2xl border border-slate-200/80 flex items-center justify-between">
-                    <div>
-                      <p class="text-sm font-bold text-slate-800">${escapeHtml(p.namaProduk)}</p>
-                      <p class="text-xs text-slate-500">${escapeHtml(p.kategori)} • <b class="text-emerald-600">${formatRupiah(p.harga)}</b>${p.aktif === false ? " • Nonaktif" : ""}</p>
+                  <div class="bg-white p-3.5 rounded-2xl border border-slate-200/80 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-sm font-bold text-slate-800 truncate">${escapeHtml(p.namaProduk)}</p>
+                      <p class="text-xs text-slate-500">${escapeHtml(p.kategori)} • <b class="text-emerald-600">${formatRupiah(p.harga)}</b> (HPP ${formatRupiah(p.hpp || 0)})</p>
                     </div>
-                    <div class="flex gap-2">
-                      <button onclick="openModal('produk', 'edit', '${p.id}')" class="px-2.5 py-1 text-xs bg-slate-100 rounded-lg">Edit</button>
-                      <button onclick="deleteItem('Produk', '${p.id}')" class="px-2.5 py-1 text-xs bg-rose-50 text-rose-600 rounded-lg">Hapus</button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button onclick="toggleProdukAktif('${p.id}')" class="px-2 py-1 text-[11px] font-semibold rounded-lg ${p.aktif ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">${p.aktif ? 'Aktif' : 'Habis'}</button>
+                      <button onclick="openModal('produk', 'edit', '${p.id}')" class="px-2 py-1 text-xs bg-slate-100 rounded-lg">Edit</button>
+                      <button onclick="deleteItem('Produk', '${p.id}')" class="px-2 py-1 text-xs bg-rose-50 text-rose-600 rounded-lg">Hapus</button>
                     </div>
                   </div>
                 `).join("")}
@@ -983,7 +1671,7 @@
 
             <div class="space-y-3">
               <div class="flex items-center justify-between">
-                <h3 class="text-sm font-bold text-slate-900">Kelola Member</h3>
+                <h3 class="text-sm font-bold text-slate-900">Kelola Member / Kasir</h3>
                 <button onclick="openModal('member', 'create')" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-xl">+ Member</button>
               </div>
               <div class="space-y-2">
@@ -991,7 +1679,7 @@
                   <div class="bg-white p-3.5 rounded-2xl border border-slate-200/80 flex items-center justify-between">
                     <div>
                       <p class="text-sm font-bold text-slate-800">${escapeHtml(u.nama)}</p>
-                      <p class="text-xs text-slate-500">@${escapeHtml(u.username)} • ${escapeHtml(u.role)} • ${u.aktif ? 'Aktif' : 'Nonaktif'}</p>
+                      <p class="text-xs text-slate-500">@${escapeHtml(u.username)} • ${escapeHtml(u.role)} (${escapeHtml(u.cabang || "Pusat")}) • ${u.aktif ? 'Aktif' : 'Nonaktif'}</p>
                     </div>
                     <button onclick="openModal('member', 'edit', '${u.id}')" class="px-2.5 py-1 text-xs bg-slate-100 rounded-lg">Edit</button>
                   </div>
@@ -1003,14 +1691,49 @@
       `;
     }
 
-    // ==================== MODAL STRUK THERMAL 58MM ====================
+    // ==================== MODAL STRUK THERMAL 58MM & WA ====================
+    function getReceiptFooterText(r) {
+      if (r && r.customFooter !== undefined) return r.customFooter;
+      return state.data.Pengaturan?.footerStruk || "Terima kasih sudah jajan cilok!";
+    }
+
+    function updateReceiptCustomFooter(val) {
+      if (!state.receiptModal) return;
+      state.receiptModal.customFooter = val;
+      const previewEl = document.getElementById("thermal-receipt");
+      if (previewEl) previewEl.innerHTML = buildReceiptHtml(state.receiptModal);
+    }
+
+    async function saveCustomFooterAsDefault() {
+      if (!state.receiptModal) return;
+      const footerStruk = getReceiptFooterText(state.receiptModal);
+      const cfg = state.data.Pengaturan || {};
+      try {
+        const savedCfg = await api("updatePengaturan", {
+          namaToko: cfg.namaToko || APP_NAME,
+          alamat: cfg.alamat || "",
+          noWa: cfg.noWa || "",
+          footerStruk,
+          poinPerNominal: cfg.poinPerNominal || 10000
+        });
+        state.data.Pengaturan = savedCfg;
+        showToast("Tulisan struk disimpan sebagai default!");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
     function buildReceiptHtml(r) {
+      const cfg = state.data.Pengaturan || {};
+      const footerHtml = escapeHtml(getReceiptFooterText(r)).replace(/\n/g, "<br>");
       return `
         <div style="text-align:center; border-bottom:1px dashed #64748b; padding-bottom:6px; margin-bottom:6px;">
-          <p style="font-weight:bold; font-size:13px; text-transform:uppercase; margin:0;">${escapeHtml(APP_NAME)}</p>
-          <p style="font-size:10px; margin:2px 0 0 0;">Struk Pembayaran</p>
+          <p style="font-weight:bold; font-size:13px; text-transform:uppercase; margin:0;">${escapeHtml(cfg.namaToko || APP_NAME)}</p>
+          ${cfg.alamat ? `<p style="font-size:10px; margin:2px 0 0 0;">${escapeHtml(cfg.alamat)}</p>` : ""}
+          ${cfg.noWa ? `<p style="font-size:10px; margin:1px 0 0 0;">WA: ${escapeHtml(cfg.noWa)}</p>` : ""}
         </div>
         <div style="font-size:10px; margin-bottom:6px;">
+          ${r.trxId ? `<p style="margin:1px 0;">No    : ${escapeHtml(r.trxId)}</p>` : ""}
           <p style="margin:1px 0;">Tgl   : ${escapeHtml(r.tanggal)} ${escapeHtml(r.waktu)}</p>
           <p style="margin:1px 0;">Kasir : ${escapeHtml(r.kasir)}</p>
           <p style="margin:1px 0;">Plg   : ${escapeHtml(r.pelangganNama)}${r.pelangganHp ? ` (${escapeHtml(r.pelangganHp)})` : ""}</p>
@@ -1026,6 +1749,16 @@
             </div>
           `).join("")}
         </div>
+        ${r.diskon > 0 ? `
+          <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:2px;">
+            <span>Subtotal</span>
+            <span>${formatRupiah(r.subtotal)}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:10px; margin-bottom:3px;">
+            <span>Diskon</span>
+            <span>-${formatRupiah(r.diskon)}</span>
+          </div>
+        ` : ""}
         <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:12px; margin-bottom:3px;">
           <span>TOTAL</span>
           <span>${formatRupiah(r.total)}</span>
@@ -1034,26 +1767,153 @@
           <span>Bayar (${escapeHtml(r.metodeBayar)})</span>
           <span>LUNAS</span>
         </div>
-        <p style="text-align:center; font-size:10px; border-top:1px dashed #64748b; padding-top:6px; margin:0;">Terima kasih sudah jajan cilok!</p>
+        ${r.poinDidapat > 0 ? `<p style="text-align:center; font-size:10px; margin:0 0 4px 0;">+ ${r.poinDidapat} Poin Member</p>` : ""}
+        <p style="text-align:center; font-size:10px; border-top:1px dashed #64748b; padding-top:6px; margin:0;">${footerHtml}</p>
       `;
+    }
+
+    function sendReceiptWhatsApp() {
+      const r = state.receiptModal;
+      if (!r) return;
+      const lines = [
+        `*${getStoreName()}*`,
+        r.trxId ? `No: ${r.trxId}` : "",
+        `Tgl: ${r.tanggal} ${r.waktu}`,
+        `Pelanggan: ${r.pelangganNama}`,
+        "----------------",
+        ...r.items.map(i => `• ${i.namaProduk} (${i.jumlah}x) = ${formatRupiah(i.jumlah * i.hargaSatuan)}`),
+        "----------------",
+        r.diskon > 0 ? `Diskon: -${formatRupiah(r.diskon)}` : "",
+        `*TOTAL: ${formatRupiah(r.total)}* (${r.metodeBayar} - LUNAS)`,
+        "",
+        getReceiptFooterText(r)
+      ].filter(Boolean).join("\n");
+
+      const wa = normalizeWaPhone(r.pelangganHp);
+      const url = wa
+        ? `https://wa.me/${wa}?text=${encodeURIComponent(lines)}`
+        : `https://wa.me/?text=${encodeURIComponent(lines)}`;
+      window.open(url, "_blank");
     }
 
     function renderReceiptModal() {
       const r = state.receiptModal;
+      const footerVal = getReceiptFooterText(r);
+      const isAdmin = state.user?.role === "admin";
       return `
         <div class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 no-print">
-          <div class="bg-white rounded-2xl w-full max-w-xs p-5 shadow-xl">
+          <div class="bg-white rounded-2xl w-full max-w-xs p-5 shadow-xl max-h-[90vh] overflow-y-auto">
             <div id="thermal-receipt" class="text-xs font-mono text-slate-900 border border-dashed border-slate-300 p-3 rounded-lg bg-slate-50">
               ${buildReceiptHtml(r)}
             </div>
 
-            <div class="grid grid-cols-2 gap-2 mt-4 no-print">
-              <button onclick="printBluetoothReceipt()" ${state.btPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "Mencetak..." : "Bluetooth BLE"}</button>
+            <div class="mt-3 space-y-1.5 no-print">
+              <div class="flex items-center justify-between">
+                <label class="text-[11px] font-semibold text-slate-600">Tulisan / Motivasi di Struk</label>
+                ${isAdmin ? `<button type="button" onclick="saveCustomFooterAsDefault()" class="text-[11px] font-semibold text-emerald-600">Simpan Default</button>` : ""}
+              </div>
+              <textarea rows="2" oninput="updateReceiptCustomFooter(this.value)" placeholder="Tulis kata motivasi, promo, atau catatan untuk pelanggan..." class="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50">${escapeHtml(footerVal)}</textarea>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 mt-3 no-print">
+              ${hasNativeBtPlugin()
+                ? `<button onclick="printNativeApkBluetooth()" ${state.btPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "Mencetak..." : "Bluetooth (APK)"}</button>`
+                : `<button onclick="printBluetoothReceipt()" ${state.btPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "Mencetak..." : "Bluetooth BLE"}</button>`
+              }
               <button onclick="printRawBtReceipt()" class="py-2.5 text-xs font-semibold bg-sky-600 text-white rounded-xl">RawBT (Android)</button>
               <button onclick="printSerialReceipt()" ${state.serialPrinter.printing ? "disabled" : ""} class="py-2.5 text-xs font-semibold bg-slate-800 text-white rounded-xl disabled:opacity-60">${state.serialPrinter.printing ? "Mencetak..." : "Serial / USB (PC)"}</button>
-              <button onclick="printThermalReceipt()" class="py-2.5 text-xs font-semibold bg-slate-200 text-slate-800 rounded-xl">Cetak Biasa</button>
+              <button onclick="sendReceiptWhatsApp()" class="py-2.5 text-xs font-semibold bg-green-600 text-white rounded-xl">Kirim Struk WA</button>
             </div>
-            <button onclick="state.receiptModal = null; render();" class="w-full mt-2 py-2.5 text-xs font-semibold bg-slate-100 text-slate-600 rounded-xl no-print">Tutup</button>
+            <div class="grid grid-cols-2 gap-2 mt-2 no-print">
+              <button onclick="printThermalReceipt()" class="py-2.5 text-xs font-semibold bg-slate-200 text-slate-800 rounded-xl">Cetak Biasa</button>
+              <button onclick="state.receiptModal = null; render();" class="py-2.5 text-xs font-semibold bg-slate-100 text-slate-600 rounded-xl">Tutup</button>
+            </div>
+            ${state.btPrinter.lastError ? `<p class="text-[11px] text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-lg mt-2 no-print">${escapeHtml(state.btPrinter.lastError)}</p>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== MODAL EDIT ORDERAN ====================
+    function renderEditOrderModal() {
+      const m = state.editOrderModal;
+      if (!m) return "";
+      const subtotal = m.items.reduce((s, i) => s + (Number(i.jumlah) * Number(i.hargaSatuan)), 0);
+      const diskon = Math.min(subtotal, Math.max(0, Number(m.diskon || 0)));
+      const total = Math.max(0, subtotal - diskon);
+
+      return `
+        <div class="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center no-print">
+          <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Edit Orderan</h3>
+                <p class="text-[11px] text-slate-500">${escapeHtml(m.trxId)}</p>
+              </div>
+              <button onclick="closeEditOrderModal()" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+            </div>
+            <form onsubmit="saveEditOrder(event)" class="space-y-3.5">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal</label>
+                  <input type="date" value="${escapeHtml(m.tanggal)}" onchange="state.editOrderModal.tanggal = this.value" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Metode Bayar</label>
+                  <select onchange="state.editOrderModal.metodeBayar = this.value" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                    ${["Tunai", "QRIS", "Transfer"].map(met => `<option value="${met}" ${m.metodeBayar === met ? "selected" : ""}>${met}</option>`).join("")}
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Pelanggan</label>
+                  <select onchange="state.editOrderModal.pelangganId = this.value" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                    <option value="">Pelanggan Umum</option>
+                    ${state.data.Pelanggan.map(c => `<option value="${c.id}" ${m.pelangganId === c.id ? "selected" : ""}>${escapeHtml(c.nama)}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Diskon (Rp)</label>
+                  <input type="number" min="0" value="${m.diskon || 0}" onchange="state.editOrderModal.diskon = Number(this.value || 0); render();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                </div>
+              </div>
+
+              <div class="space-y-2 border-t border-slate-100 pt-3">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-bold text-slate-800">Daftar Item</label>
+                  <select onchange="editOrderAddItem(this.value); this.value='';" class="text-[11px] font-semibold bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-lg border border-emerald-200">
+                    <option value="">+ Tambah Menu</option>
+                    ${state.data.Produk.map(p => `<option value="${p.id}">${escapeHtml(p.namaProduk)} (${formatRupiah(p.harga)})</option>`).join("")}
+                  </select>
+                </div>
+                ${m.items.length === 0 ? `<p class="text-xs text-rose-500 text-center py-2">Semua item dihapus. Simpan untuk menghapus orderan.</p>` : m.items.map((item, idx) => `
+                  <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(item.namaProduk)}</p>
+                      <input type="number" min="0" value="${item.hargaSatuan}" onchange="state.editOrderModal.items[${idx}].hargaSatuan = Number(this.value || 0); render();" class="mt-1 w-24 px-2 py-0.5 text-[11px] rounded border border-slate-200 bg-white">
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button type="button" onclick="editOrderChangeQty(${idx}, -1)" class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-xs font-bold">-</button>
+                      <span class="text-xs font-bold w-5 text-center">${item.jumlah}</span>
+                      <button type="button" onclick="editOrderChangeQty(${idx}, 1)" class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 text-xs font-bold">+</button>
+                      <button type="button" onclick="editOrderRemoveItem(${idx})" class="ml-1 px-2 py-1 text-[11px] bg-rose-50 text-rose-600 rounded-lg">✕</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                <span class="text-xs font-semibold text-slate-500">Total Baru</span>
+                <span class="text-base font-bold text-emerald-700">${formatRupiah(total)}</span>
+              </div>
+
+              <div class="flex gap-2 pt-1">
+                <button type="button" onclick="closeEditOrderModal()" class="flex-1 py-2.5 text-xs font-semibold bg-slate-100 text-slate-600 rounded-xl">Batal</button>
+                <button type="submit" ${state.submitting ? "disabled" : ""} class="flex-1 py-2.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl disabled:opacity-60">${state.submitting ? "Menyimpan..." : "Simpan Perubahan"}</button>
+              </div>
+            </form>
           </div>
         </div>
       `;
@@ -1068,25 +1928,47 @@
         title = mode === "create" ? "Tambah Pelanggan" : "Edit Pelanggan";
         fields = `
           <div><label class="block text-xs font-semibold text-slate-600 mb-1">Nama Pelanggan</label><input type="text" name="nama" required value="${escapeHtml(item?.nama || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
-          <div><label class="block text-xs font-semibold text-slate-600 mb-1">No. HP / WhatsApp</label><input type="text" name="noHp" value="${escapeHtml(item?.noHp || "")}" placeholder="08..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">No. HP / WhatsApp</label><input type="text" name="noHp" value="${escapeHtml(item?.noHp || "")}" placeholder="08..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Poin</label><input type="number" name="poin" min="0" value="${item?.poin ?? 0}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          </div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Catatan Selera / Preferensi</label><input type="text" name="catatanPreferensi" value="${escapeHtml(item?.catatanPreferensi || "")}" placeholder="Misal: Pedas level 3, kuah banyak" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Alamat / Area</label><input type="text" name="alamat" value="${escapeHtml(item?.alamat || "")}" placeholder="Opsional" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+        `;
+      } else if (type === "pengeluaran") {
+        title = mode === "create" ? "Tambah Pengeluaran" : "Edit Pengeluaran";
+        fields = `
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal</label><input type="date" name="tanggal" required value="${escapeHtml(item?.tanggal || todayStr())}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kategori</label><select name="kategori" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">${["Bahan Baku", "Gas / Listrik", "Kemasan", "Gaji / Operasional", "Lainnya"].map(k => `<option value="${k}" ${item?.kategori === k ? "selected" : ""}>${k}</option>`).join("")}</select></div>
+          </div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Keterangan</label><input type="text" name="keterangan" required value="${escapeHtml(item?.keterangan || "")}" placeholder="Misal: Beli es batu & plastik" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Jumlah (Rp)</label><input type="number" name="jumlah" min="0" required value="${item?.jumlah ?? ""}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Metode</label><select name="metodeBayar" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">${["Tunai", "QRIS", "Transfer"].map(m => `<option value="${m}" ${item?.metodeBayar === m ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+          </div>
         `;
       } else if (type === "shift") {
-        title = mode === "create" ? "Tambah Catatan Shift" : "Edit Catatan Shift";
+        title = mode === "create" ? "Buka Catatan Shift" : "Edit / Tutup Shift";
         fields = `
           <div class="grid grid-cols-2 gap-3">
             <div><label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal</label><input type="date" name="tanggal" required value="${escapeHtml(item?.tanggal || todayStr())}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
             <div><label class="block text-xs font-semibold text-slate-600 mb-1">Shift</label><select name="shift" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">${["Pagi", "Siang", "Malam"].map(s => `<option value="${s}" ${item?.shift === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
           </div>
-          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kas Awal (Rp)</label><input type="number" name="kasAwal" min="0" required value="${item?.kasAwal ?? 150000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kas Awal (Rp)</label><input type="number" name="kasAwal" min="0" required value="${item?.kasAwal ?? 150000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kas Fisik Akhir (Rp)</label><input type="number" name="kasAkhirAktual" min="0" value="${item?.kasAkhirAktual ?? ""}" placeholder="Saat tutup" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          </div>
           <div><label class="block text-xs font-semibold text-slate-600 mb-1">Catatan</label><textarea name="catatan" rows="3" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">${escapeHtml(item?.catatan || "")}</textarea></div>
         `;
       } else if (type === "produk") {
         title = mode === "create" ? "Tambah Menu Cilok" : "Edit Menu Cilok";
         fields = `
           <div><label class="block text-xs font-semibold text-slate-600 mb-1">Nama Menu</label><input type="text" name="namaProduk" required value="${escapeHtml(item?.namaProduk || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kategori</label><input type="text" name="kategori" required value="${escapeHtml(item?.kategori || "Cilok Kuah")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
           <div class="grid grid-cols-2 gap-3">
-            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Kategori</label><input type="text" name="kategori" required value="${escapeHtml(item?.kategori || "Cilok Kuah")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
-            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Harga (Rp)</label><input type="number" name="harga" min="0" required value="${item?.harga ?? 10000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Harga Jual (Rp)</label><input type="number" name="harga" min="0" required value="${item?.harga ?? 10000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Modal / HPP (Rp)</label><input type="number" name="hpp" min="0" value="${item?.hpp ?? 5000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
           </div>
           <label class="flex items-center gap-2 text-sm text-slate-700 pt-1"><input type="checkbox" name="aktif" ${item?.aktif !== false ? "checked" : ""} class="rounded text-emerald-600"> Menu Aktif</label>
         `;
@@ -1098,8 +1980,23 @@
             <div><label class="block text-xs font-semibold text-slate-600 mb-1">Username</label><input type="text" name="username" required value="${escapeHtml(item?.username || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
             <div><label class="block text-xs font-semibold text-slate-600 mb-1">Peran</label><select name="role" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"><option value="kasir" ${item?.role === "kasir" ? "selected" : ""}>Kasir</option><option value="admin" ${item?.role === "admin" ? "selected" : ""}>Admin</option></select></div>
           </div>
-          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Password ${mode === "edit" ? "(kosongkan jika tetap)" : ""}</label><input type="password" name="password" ${mode === "create" ? "required" : ""} class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Cabang / Lapak</label><input type="text" name="cabang" value="${escapeHtml(item?.cabang || "Pusat")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">Password ${mode === "edit" ? "(opsional)" : ""}</label><input type="password" name="password" ${mode === "create" ? "required" : ""} class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          </div>
           <label class="flex items-center gap-2 text-sm text-slate-700 pt-1"><input type="checkbox" name="aktif" ${item?.aktif !== false ? "checked" : ""} class="rounded text-emerald-600"> Akun Aktif</label>
+        `;
+      } else if (type === "pengaturan") {
+        const cfg = state.data.Pengaturan || {};
+        title = "Pengaturan Toko & Struk";
+        fields = `
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Nama Toko / Usaha</label><input type="text" name="namaToko" required value="${escapeHtml(cfg.namaToko || APP_NAME)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Alamat Singkat</label><input type="text" name="alamat" value="${escapeHtml(cfg.alamat || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">No. WA Toko</label><input type="text" name="noWa" value="${escapeHtml(cfg.noWa || "")}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+            <div><label class="block text-xs font-semibold text-slate-600 mb-1">1 Poin tiap Belanja (Rp)</label><input type="number" name="poinPerNominal" min="0" value="${cfg.poinPerNominal ?? 10000}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
+          </div>
+          <div><label class="block text-xs font-semibold text-slate-600 mb-1">Tulisan / Motivasi / Catatan Struk</label><textarea name="footerStruk" rows="3" placeholder="Misal: Terima kasih sudah jajan! Semoga harimu penuh berkah." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">${escapeHtml(cfg.footerStruk || "")}</textarea></div>
         `;
       } else if (type === "password") {
         title = "Ganti Password";
@@ -1131,7 +2028,7 @@
     // ==================== EVENT HANDLERS ====================
     function switchTab(tab) { state.activeTab = tab; render(); }
     function setFilterKategoriPos(kat) { state.filterKategoriPos = kat; render(); }
-    function clearCart() { state.cart = []; render(); }
+    function clearCart() { state.cart = []; state.posDiskon = 0; render(); }
 
     function onSearchPosPelanggan(val) {
       state.posPelangganQuery = val;
@@ -1186,10 +2083,14 @@
 
     async function connectBluetoothPrinter() {
       if (!navigator.bluetooth) {
-        showToast("Browser tidak mendukung Web Bluetooth. Gunakan Chrome/Edge di HTTPS atau localhost.", "error");
+        const msg = "Browser tidak mendukung Web Bluetooth. Gunakan Chrome/Edge di HTTPS atau localhost.";
+        state.btPrinter.lastError = msg;
+        showToast(msg, "error");
+        render();
         return false;
       }
       state.btPrinter.connecting = true;
+      state.btPrinter.lastError = "";
       render();
       try {
         const device = await navigator.bluetooth.requestDevice({
@@ -1203,23 +2104,32 @@
           render();
         });
         const server = await device.gatt.connect();
-        let writableChar = null;
+        await sleep(300);
         const services = await server.getPrimaryServices();
-        for (const service of services) {
+        const sortedServices = [...services].sort((a, b) => {
+          const ia = BT_PRINTER_SERVICES.indexOf(a.uuid);
+          const ib = BT_PRINTER_SERVICES.indexOf(b.uuid);
+          return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+        });
+        let writableChar = null;
+        for (const service of sortedServices) {
           const chars = await service.getCharacteristics();
-          writableChar = chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
+          writableChar = chars.find(c => c.properties.writeWithoutResponse) || chars.find(c => c.properties.write);
           if (writableChar) break;
         }
-        if (!writableChar) throw new Error("Karakteristik cetak tidak ditemukan pada printer ini.");
+        if (!writableChar) throw new Error("Karakteristik cetak BLE tidak ditemukan. Jika printer Bluetooth Classic, pakai tombol RawBT (Android).");
 
         state.btPrinter.device = device;
         state.btPrinter.characteristic = writableChar;
         state.btPrinter.name = device.name || "Printer 58mm";
+        state.btPrinter.lastError = "";
         showToast("Terhubung ke " + state.btPrinter.name);
         return true;
       } catch (err) {
         if (err.name !== "NotFoundError") {
-          showToast(err.message || "Gagal menghubungkan printer Bluetooth.", "error");
+          const msg = err.message || "Gagal menghubungkan printer Bluetooth.";
+          state.btPrinter.lastError = msg;
+          showToast(msg, "error");
         }
         return false;
       } finally {
@@ -1247,6 +2157,7 @@
     }
 
     function buildEscPosBytes(r) {
+      const cfg = state.data.Pengaturan || {};
       const encoder = new TextEncoder();
       const chunks = [];
       const pushBytes = (arr) => chunks.push(new Uint8Array(arr));
@@ -1256,12 +2167,14 @@
       pushBytes([0x1B, 0x40]); // ESC @ Reset
       pushBytes([0x1B, 0x61, 0x01]); // Center
       pushBytes([0x1B, 0x45, 0x01]); // Bold ON
-      pushText(APP_NAME.toUpperCase() + "\n");
+      pushText((cfg.namaToko || APP_NAME).toUpperCase() + "\n");
       pushBytes([0x1B, 0x45, 0x00]); // Bold OFF
-      pushText("Struk Pembayaran\n");
+      if (cfg.alamat) pushText(cfg.alamat + "\n");
+      if (cfg.noWa) pushText("WA: " + cfg.noWa + "\n");
       pushText(LINE);
 
       pushBytes([0x1B, 0x61, 0x00]); // Left
+      if (r.trxId) pushText(`No    : ${r.trxId}\n`);
       pushText(`Tgl   : ${r.tanggal} ${r.waktu}\n`);
       pushText(`Kasir : ${r.kasir}\n`);
       pushText(`Plg   : ${r.pelangganNama}${r.pelangganHp ? ` (${r.pelangganHp})` : ""}\n`);
@@ -1275,6 +2188,10 @@
       });
 
       pushText(LINE);
+      if (r.diskon > 0) {
+        pushText(padCols58("Subtotal", formatRupiah(r.subtotal)) + "\n");
+        pushText(padCols58("Diskon", "-" + formatRupiah(r.diskon)) + "\n");
+      }
       pushBytes([0x1B, 0x45, 0x01]); // Bold ON
       pushText(padCols58("TOTAL", formatRupiah(r.total)) + "\n");
       pushBytes([0x1B, 0x45, 0x00]); // Bold OFF
@@ -1282,7 +2199,7 @@
       pushText(LINE);
 
       pushBytes([0x1B, 0x61, 0x01]); // Center
-      pushText("Terima kasih sudah jajan cilok!\n\n\n\n");
+      pushText(getReceiptFooterText(r) + "\n\n\n\n");
 
       const totalLen = chunks.reduce((s, c) => s + c.length, 0);
       const out = new Uint8Array(totalLen);
@@ -1309,15 +2226,22 @@
         for (let i = 0; i < bytes.length; i += chunkSize) {
           const slice = bytes.slice(i, i + chunkSize);
           if (char.properties.writeWithoutResponse) {
-            await char.writeValueWithoutResponse(slice);
+            try {
+              await char.writeValueWithoutResponse(slice);
+            } catch (_) {
+              await char.writeValue(slice);
+            }
           } else {
             await char.writeValue(slice);
           }
-          await sleep(20);
+          await sleep(40);
         }
+        state.btPrinter.lastError = "";
         showToast("Struk berhasil dikirim ke printer Bluetooth!");
       } catch (err) {
-        showToast(err.message || "Gagal mencetak ke printer Bluetooth.", "error");
+        const msg = err.message || "Gagal mencetak ke printer Bluetooth.";
+        state.btPrinter.lastError = msg;
+        showToast(msg, "error");
       } finally {
         state.btPrinter.printing = false;
         render();
@@ -1330,6 +2254,88 @@
         binary += String.fromCharCode(bytes[i]);
       }
       return btoa(binary);
+    }
+
+    function hasNativeBtPlugin() {
+      return !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BluetoothPrinter);
+    }
+
+    async function openNativePrinterPicker(autoPrintAfter = false) {
+      if (!hasNativeBtPlugin()) return;
+      try {
+        const res = await window.Capacitor.Plugins.BluetoothPrinter.listPairedPrinters();
+        const devices = res?.devices || [];
+        state.nativePrinterModal = { devices, autoPrintAfter };
+        render();
+      } catch (err) {
+        showToast(err.message || "Gagal membaca daftar Bluetooth HP.", "error");
+      }
+    }
+
+    async function selectNativePrinter(name, address) {
+      state.nativeBtPrinter = { name, address };
+      localStorage.setItem("kasircilok_native_bt_printer", JSON.stringify(state.nativeBtPrinter));
+      const autoPrint = state.nativePrinterModal?.autoPrintAfter;
+      state.nativePrinterModal = null;
+      showToast("Printer dipilih: " + name);
+      render();
+      if (autoPrint && state.receiptModal) {
+        await printNativeApkBluetooth();
+      }
+    }
+
+    function renderNativePrinterModal() {
+      const m = state.nativePrinterModal;
+      if (!m) return "";
+      return `
+        <div class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 no-print">
+          <div class="bg-white rounded-2xl w-full max-w-xs p-5 shadow-xl">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-900">Pilih Printer Bluetooth</h3>
+              <button onclick="state.nativePrinterModal = null; render();" class="text-slate-400 p-1">✕</button>
+            </div>
+            ${m.devices.length === 0 ? `<p class="text-xs text-slate-500 py-4 text-center">Belum ada printer ter-pair. Pasangkan printer di Pengaturan Bluetooth HP dulu.</p>` : `
+              <div class="space-y-2 max-h-60 overflow-y-auto">
+                ${m.devices.map(d => `
+                  <button onclick="selectNativePrinter('${escapeHtml(d.name)}', '${escapeHtml(d.address)}')" class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 bg-slate-50">
+                    <p class="text-xs font-bold text-slate-800">${escapeHtml(d.name)}</p>
+                    <p class="text-[11px] text-slate-500">${escapeHtml(d.address)}</p>
+                  </button>
+                `).join("")}
+              </div>
+            `}
+            <button onclick="state.nativePrinterModal = null; render();" class="w-full mt-3 py-2 text-xs font-semibold bg-slate-100 text-slate-600 rounded-xl">Tutup</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function printNativeApkBluetooth() {
+      if (!state.receiptModal) return;
+      if (!hasNativeBtPlugin()) return showToast("Fitur ini khusus aplikasi Android APK.", "error");
+      if (!state.nativeBtPrinter?.address) {
+        await openNativePrinterPicker(true);
+        return;
+      }
+      state.btPrinter.printing = true;
+      state.btPrinter.lastError = "";
+      render();
+      try {
+        const bytes = buildEscPosBytes(state.receiptModal);
+        const base64 = uint8ToBase64(bytes);
+        await window.Capacitor.Plugins.BluetoothPrinter.printBase64({
+          address: state.nativeBtPrinter.address,
+          base64
+        });
+        showToast("Struk tercetak ke " + state.nativeBtPrinter.name + "!");
+      } catch (err) {
+        const msg = err.message || "Gagal mencetak via Bluetooth APK.";
+        state.btPrinter.lastError = msg;
+        showToast(msg, "error");
+      } finally {
+        state.btPrinter.printing = false;
+        render();
+      }
     }
 
     function printRawBtReceipt() {
@@ -1403,7 +2409,13 @@
     function openModal(type, mode, id = null) {
       let item = null;
       if (id) {
-        const sheetMap = { pelanggan: "Pelanggan", shift: "CatatanShift", produk: "Produk", member: "Users" };
+        const sheetMap = {
+          pelanggan: "Pelanggan",
+          pengeluaran: "Pengeluaran",
+          shift: "CatatanShift",
+          produk: "Produk",
+          member: "Users"
+        };
         item = state.data[sheetMap[type]].find(x => x.id === id) || null;
       }
       state.modalForm = { type, mode, item };
@@ -1420,7 +2432,14 @@
 
       if (type === "produk" || type === "member") payload.aktif = e.target.aktif.checked;
       if (payload.harga !== undefined) payload.harga = Number(payload.harga);
+      if (payload.hpp !== undefined) payload.hpp = Number(payload.hpp || 0);
+      if (payload.poin !== undefined) payload.poin = Number(payload.poin || 0);
+      if (payload.jumlah !== undefined) payload.jumlah = Number(payload.jumlah);
       if (payload.kasAwal !== undefined) payload.kasAwal = Number(payload.kasAwal);
+      if (payload.kasAkhirAktual !== undefined) {
+        payload.kasAkhirAktual = payload.kasAkhirAktual === "" ? "" : Number(payload.kasAkhirAktual);
+      }
+      if (payload.poinPerNominal !== undefined) payload.poinPerNominal = Number(payload.poinPerNominal || 10000);
 
       state.submitting = true;
       render();
@@ -1428,8 +2447,18 @@
         if (type === "password") {
           await api("changePassword", payload);
           showToast("Password berhasil diperbarui.");
+        } else if (type === "pengaturan") {
+          const savedCfg = await api("updatePengaturan", payload);
+          state.data.Pengaturan = savedCfg;
+          showToast("Pengaturan toko berhasil disimpan.");
         } else {
-          const sheetMap = { pelanggan: "Pelanggan", shift: "CatatanShift", produk: "Produk", member: "Users" };
+          const sheetMap = {
+            pelanggan: "Pelanggan",
+            pengeluaran: "Pengeluaran",
+            shift: "CatatanShift",
+            produk: "Produk",
+            member: "Users"
+          };
           const sheet = sheetMap[type];
           const action = (mode === "create" ? "create" : "update") + sheet;
           if (mode === "edit") payload.id = item.id;
@@ -1469,7 +2498,7 @@
         const userId = state.token.replace("mock-token-", "");
         const found = mockDb.Users.find(u => u.id === userId && u.aktif);
         if (found) {
-          state.user = { id: found.id, username: found.username, nama: found.nama, role: found.role };
+          state.user = { id: found.id, username: found.username, nama: found.nama, role: found.role, cabang: found.cabang || "Pusat" };
           await loadInitialData();
           return;
         }
