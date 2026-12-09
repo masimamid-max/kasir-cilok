@@ -19,6 +19,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.OutputStream;
+import java.lang.reflect.Method;
 import java.util.Set;
 import java.util.UUID;
 
@@ -55,7 +56,7 @@ public class BluetoothPrinterPlugin extends Plugin {
                 call.resolve();
             }
         } else {
-            call.reject("Izin Bluetooth ditolak oleh pengguna.");
+            call.reject("Izin Bluetooth ditolak. Aktifkan izin Perangkat Sekitar (Nearby Devices) di Pengaturan HP.");
         }
     }
 
@@ -91,6 +92,38 @@ public class BluetoothPrinterPlugin extends Plugin {
     }
 
     @SuppressLint("MissingPermission")
+    private BluetoothSocket connectWithFallback(BluetoothDevice device) throws Exception {
+        Exception lastEx = null;
+
+        try {
+            BluetoothSocket s1 = device.createRfcommSocketToServiceRecord(SPP_UUID);
+            s1.connect();
+            return s1;
+        } catch (Exception e1) {
+            lastEx = e1;
+        }
+
+        try {
+            BluetoothSocket s2 = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+            s2.connect();
+            return s2;
+        } catch (Exception e2) {
+            lastEx = e2;
+        }
+
+        try {
+            Method m = device.getClass().getMethod("createRfcommSocket", int.class);
+            BluetoothSocket s3 = (BluetoothSocket) m.invoke(device, 1);
+            s3.connect();
+            return s3;
+        } catch (Exception e3) {
+            lastEx = e3;
+        }
+
+        throw lastEx;
+    }
+
+    @SuppressLint("MissingPermission")
     @PluginMethod
     public void printBase64(PluginCall call) {
         if (!hasBluetoothPermission()) {
@@ -106,6 +139,7 @@ public class BluetoothPrinterPlugin extends Plugin {
 
         new Thread(() -> {
             BluetoothSocket socket = null;
+            OutputStream os = null;
             try {
                 BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
                 if (adapter == null || !adapter.isEnabled()) {
@@ -114,21 +148,24 @@ public class BluetoothPrinterPlugin extends Plugin {
                 }
                 adapter.cancelDiscovery();
                 BluetoothDevice device = adapter.getRemoteDevice(address);
-                socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
-                socket.connect();
+                socket = connectWithFallback(device);
 
                 byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
-                OutputStream os = socket.getOutputStream();
-                os.write(bytes);
-                os.flush();
-                Thread.sleep(300);
+                os = socket.getOutputStream();
+                int chunk = 256;
+                for (int i = 0; i < bytes.length; i += chunk) {
+                    int len = Math.min(chunk, bytes.length - i);
+                    os.write(bytes, i, len);
+                    os.flush();
+                    Thread.sleep(20);
+                }
+                Thread.sleep(800);
                 os.close();
                 socket.close();
                 call.resolve();
             } catch (Exception e) {
-                try {
-                    if (socket != null) socket.close();
-                } catch (Exception ignored) {}
+                try { if (os != null) os.close(); } catch (Exception ignored) {}
+                try { if (socket != null) socket.close(); } catch (Exception ignored) {}
                 call.reject("Gagal cetak Bluetooth: " + e.getMessage());
             }
         }).start();
