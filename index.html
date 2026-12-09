@@ -3,6 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#059669">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
   <title>Kasir Cilok — POS & CRM UMKM</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1747,7 +1752,7 @@
           ${r.trxId ? `<p style="margin:1px 0;">No    : ${escapeHtml(r.trxId)}</p>` : ""}
           <p style="margin:1px 0;">Tgl   : ${escapeHtml(r.tanggal)} ${escapeHtml(r.waktu)}</p>
           <p style="margin:1px 0;">Kasir : ${escapeHtml(r.kasir)}</p>
-          <p style="margin:1px 0;">Plg   : ${escapeHtml(r.pelangganNama)}${r.pelangganHp ? ` (${escapeHtml(r.pelangganHp)})` : ""}</p>
+          <p style="margin:1px 0;">Plg   : ${escapeHtml(r.pelangganNama)}</p>
         </div>
         <div style="border-top:1px dashed #64748b; border-bottom:1px dashed #64748b; padding:6px 0; margin-bottom:6px;">
           ${r.items.map(i => `
@@ -2188,7 +2193,7 @@
       if (r.trxId) pushText(`No    : ${r.trxId}\n`);
       pushText(`Tgl   : ${r.tanggal} ${r.waktu}\n`);
       pushText(`Kasir : ${r.kasir}\n`);
-      pushText(`Plg   : ${r.pelangganNama}${r.pelangganHp ? ` (${r.pelangganHp})` : ""}\n`);
+      pushText(`Plg   : ${r.pelangganNama}\n`);
       pushText(LINE);
 
       r.items.forEach(i => {
@@ -2560,6 +2565,12 @@
     }
 
     init();
+
+    if ("serviceWorker" in navigator && !hasNativeBtPlugin()) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
