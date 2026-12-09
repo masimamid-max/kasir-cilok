@@ -1151,12 +1151,18 @@
           <!-- Keranjang & Pembayaran -->
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
             ${hasNativeBtPlugin() ? `
-              <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                <div>
-                  <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
-                  <p class="text-xs text-slate-500 mt-0.5">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
+              <div class="pb-2.5 border-b border-slate-100 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
+                    <p class="text-xs text-slate-500 mt-0.5 truncate">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
+                  </div>
+                  <div class="flex gap-1.5 shrink-0">
+                    ${state.nativeBtPrinter ? `<button onclick="testNativeApkBluetooth()" ${state.btPrinter.printing ? "disabled" : ""} class="px-2.5 py-1.5 text-xs font-semibold bg-slate-800 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "..." : "Tes"}</button>` : ""}
+                    <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
+                  </div>
                 </div>
-                <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
+                ${state.btPrinter.lastError ? `<p class="text-[11px] text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-lg">${escapeHtml(state.btPrinter.lastError)}</p>` : ""}
               </div>
             ` : ""}
             <div class="flex items-center justify-between">
@@ -1606,12 +1612,17 @@
 
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
             ${hasNativeBtPlugin() ? `
-              <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                <div>
-                  <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
-                  <p class="text-xs text-slate-500 mt-0.5">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
+              <div class="pb-2.5 border-b border-slate-100 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
+                    <p class="text-xs text-slate-500 mt-0.5 truncate">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
+                  </div>
+                  <div class="flex gap-1.5 shrink-0">
+                    ${state.nativeBtPrinter ? `<button onclick="testNativeApkBluetooth()" ${state.btPrinter.printing ? "disabled" : ""} class="px-2.5 py-1.5 text-xs font-semibold bg-slate-800 text-white rounded-xl disabled:opacity-60">${state.btPrinter.printing ? "..." : "Tes"}</button>` : ""}
+                    <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
+                  </div>
                 </div>
-                <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
               </div>
             ` : ""}
             <div class="flex items-center justify-between">
@@ -2308,6 +2319,46 @@
           </div>
         </div>
       `;
+    }
+
+    async function testNativeApkBluetooth() {
+      if (!hasNativeBtPlugin()) return showToast("Fitur ini khusus aplikasi Android APK.", "error");
+      if (!state.nativeBtPrinter?.address) {
+        await openNativePrinterPicker(false);
+        return;
+      }
+      state.btPrinter.printing = true;
+      state.btPrinter.lastError = "";
+      render();
+      try {
+        const testReceipt = {
+          trxId: "TEST-PRINT",
+          tanggal: todayStr(),
+          waktu: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+          kasir: state.user?.nama || "Kasir",
+          pelangganNama: "Tes Koneksi Bluetooth",
+          pelangganHp: "",
+          items: [{ namaProduk: "Tes Printer 58mm OK", jumlah: 1, hargaSatuan: 0 }],
+          subtotal: 0,
+          diskon: 0,
+          total: 0,
+          metodeBayar: "Tunai",
+          customFooter: "Koneksi Bluetooth APK Berhasil!"
+        };
+        const base64 = uint8ToBase64(buildEscPosBytes(testReceipt));
+        await window.Capacitor.Plugins.BluetoothPrinter.printBase64({
+          address: state.nativeBtPrinter.address,
+          base64
+        });
+        showToast("Tes cetak berhasil ke " + state.nativeBtPrinter.name + "!");
+      } catch (err) {
+        const msg = err.message || "Gagal tes cetak Bluetooth APK.";
+        state.btPrinter.lastError = msg;
+        showToast(msg, "error");
+      } finally {
+        state.btPrinter.printing = false;
+        render();
+      }
     }
 
     async function printNativeApkBluetooth() {
