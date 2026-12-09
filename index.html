@@ -63,7 +63,7 @@
 
   <script>
     const APP_NAME = "Kasir Cilok"; // GANTI: APP_NAME (nama fallback sebelum Pengaturan dimuat)
-    const APP_VERSION = "2.1.0"; // Versi rilis aplikasi
+    const APP_VERSION = "2.1.1"; // Versi rilis aplikasi
     const APP_URL = "https://script.google.com/macros/s/AKfycbwZ963pGxibvzf3Re-t6kaLh2Ca_9CSIdGvmb45H1c1EYqLTtPZGhdOpVUNZGIV6NHz3g/exec"; // Web App URL dari Apps Script
     const PREVIEW_MODE = false; // false = terhubung langsung ke Google Sheets
 
@@ -235,6 +235,7 @@
       posPelangganNama: "",
       posPelangganHp: "",
       posMetodeBayar: "Tunai",
+      posError: "",
       // Modal & Printer
       modalForm: null,
       editOrderModal: null,
@@ -590,6 +591,7 @@
     async function checkoutPos() {
       if (state.cart.length === 0) return showToast("Keranjang masih kosong.", "error");
       state.submitting = true;
+      state.posError = "";
       render();
 
       const tanggal = todayStr();
@@ -603,36 +605,37 @@
         let pelangganHp = "";
         let pelangganObj = null;
 
-        if (!finalPelangganId && (state.posPelangganNama.trim() || state.posPelangganHp.trim())) {
-          const cleanHp = state.posPelangganHp.replace(/\D/g, "");
+        const fallbackNama = state.posPelangganNama.trim() || state.posPelangganQuery.trim();
+        if (!finalPelangganId && (fallbackNama || state.posPelangganHp.trim())) {
+          const cleanHp = String(state.posPelangganHp || "").replace(/\D/g, "");
           const existing = cleanHp
-            ? state.data.Pelanggan.find(c => (c.noHp || "").replace(/\D/g, "") === cleanHp)
+            ? state.data.Pelanggan.find(c => String(c.noHp ?? "").replace(/\D/g, "") === cleanHp)
             : null;
 
           if (existing) {
             finalPelangganId = existing.id;
-            pelangganNama = existing.nama;
-            pelangganHp = existing.noHp || "";
+            pelangganNama = String(existing.nama || "Pelanggan Umum");
+            pelangganHp = String(existing.noHp ?? "");
             pelangganObj = existing;
           } else {
             const newPel = await api("createPelanggan", {
-              nama: state.posPelangganNama.trim() || "Pelanggan " + cleanHp,
-              noHp: state.posPelangganHp.trim(),
+              nama: fallbackNama || "Pelanggan " + cleanHp,
+              noHp: String(state.posPelangganHp || "").trim(),
               catatanPreferensi: "",
               alamat: "",
               poin: 0
             });
             state.data.Pelanggan.unshift(newPel);
             finalPelangganId = newPel.id;
-            pelangganNama = newPel.nama;
-            pelangganHp = newPel.noHp || "";
+            pelangganNama = String(newPel.nama || "Pelanggan Umum");
+            pelangganHp = String(newPel.noHp ?? "");
             pelangganObj = newPel;
           }
         } else if (finalPelangganId) {
           pelangganObj = state.data.Pelanggan.find(c => c.id === finalPelangganId);
           if (pelangganObj) {
-            pelangganNama = pelangganObj.nama;
-            pelangganHp = pelangganObj.noHp || "";
+            pelangganNama = String(pelangganObj.nama || "Pelanggan Umum");
+            pelangganHp = String(pelangganObj.noHp ?? "");
           }
         }
 
@@ -691,9 +694,11 @@
         state.posPelangganQuery = "";
         state.posPelangganNama = "";
         state.posPelangganHp = "";
+        state.posError = "";
         showToast("Transaksi berhasil disimpan!");
       } catch (err) {
-        showToast(err.message, "error");
+        state.posError = err.message || "Gagal menyimpan transaksi.";
+        showToast(state.posError, "error");
       } finally {
         state.submitting = false;
         render();
@@ -1108,7 +1113,7 @@
       const q = state.posPelangganQuery.trim().toLowerCase();
       if (!q) return "";
       const matches = state.data.Pelanggan
-        .filter(c => c.nama.toLowerCase().includes(q) || (c.noHp || "").includes(q))
+        .filter(c => String(c.nama ?? "").toLowerCase().includes(q) || String(c.noHp ?? "").includes(q))
         .slice(0, 3);
       if (matches.length === 0) return "";
       return `<div class="space-y-1">${matches.map(m => `
@@ -1227,15 +1232,16 @@
                   </div>
                   <div>
                     <label class="block text-[11px] font-semibold text-slate-500 mb-1">Diskon (Rp)</label>
-                    <input type="number" min="0" value="${state.posDiskon || ""}" placeholder="0" onchange="state.posDiskon = Number(this.value || 0); render();" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50">
+                    <input type="number" min="0" value="${state.posDiskon || ""}" placeholder="0" oninput="onPosDiskonInput(this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50">
                   </div>
                 </div>
 
                 <div class="flex items-center justify-between pt-1">
                   <span class="text-xs font-semibold text-slate-500">Total Bayar</span>
-                  <span class="text-lg font-bold text-emerald-700">${formatRupiah(totalCart)}</span>
+                  <span id="pos-total-text" class="text-lg font-bold text-emerald-700">${formatRupiah(totalCart)}</span>
                 </div>
 
+                ${state.posError ? `<p class="text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">${escapeHtml(state.posError)}</p>` : ""}
                 <button onclick="checkoutPos()" ${state.submitting ? "disabled" : ""} class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl transition shadow-sm disabled:opacity-60">
                   ${state.submitting ? "Memproses..." : "Bayar & Cetak Struk"}
                 </button>
@@ -1363,15 +1369,6 @@
 
           <!-- Pengeluaran / Kas Keluar -->
           <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
-            ${hasNativeBtPlugin() ? `
-              <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                <div>
-                  <h3 class="text-sm font-bold text-slate-900">Printer Bluetooth (APK Langsung)</h3>
-                  <p class="text-xs text-slate-500 mt-0.5">${state.nativeBtPrinter ? `Terpilih: <b class="text-emerald-600">${escapeHtml(state.nativeBtPrinter.name)}</b>` : "Pilih printer Bluetooth 58mm yang sudah di-pair di HP"}</p>
-                </div>
-                <button onclick="openNativePrinterPicker(false)" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">${state.nativeBtPrinter ? "Ganti" : "Pilih"}</button>
-              </div>
-            ` : ""}
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-bold text-slate-900">Pengeluaran Operasional</h3>
               <button onclick="openModal('pengeluaran', 'create')" class="bg-rose-600 text-white text-xs font-semibold px-3 py-1.5 rounded-xl">+ Pengeluaran</button>
@@ -1436,7 +1433,7 @@
     function buildPelangganListHtml() {
       const q = state.searchPelanggan.trim().toLowerCase();
       const list = getRfmPelanggan().filter(c => {
-        const matchText = !q || c.nama.toLowerCase().includes(q) || (c.noHp || "").includes(q);
+        const matchText = !q || String(c.nama ?? "").toLowerCase().includes(q) || String(c.noHp ?? "").includes(q);
         const matchSeg = state.filterSegmenCrm === "Semua" || c.segmen === state.filterSegmenCrm;
         return matchText && matchSeg;
       });
@@ -1520,7 +1517,9 @@
 
       const favText = c.menuFavorit ? ` Menu favorit *${c.menuFavorit}* hari ini ready hangat lho!` : " Hari ini lapak kami buka dengan cilok hangat!";
       const msg = `Halo Kak ${c.nama}, apa kabar? Dari *${getStoreName()}* nih.${favText} Yuk mampir atau pesan lagi, ada poin member (${Number(c.poin || 0)} poin) yang bisa dikumpulin!`;
-      window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, "_blank");
+      const waUrl = `https://wa.me/${wa}?text=${encodeURIComponent(msg)}`;
+      const win = window.open(waUrl, "_blank");
+      if (!win) window.location.href = waUrl;
 
       try {
         const log = await api("createLogFollowUp", {
@@ -1809,7 +1808,8 @@
       const url = wa
         ? `https://wa.me/${wa}?text=${encodeURIComponent(lines)}`
         : `https://wa.me/?text=${encodeURIComponent(lines)}`;
-      window.open(url, "_blank");
+      const win = window.open(url, "_blank");
+      if (!win) window.location.href = url;
     }
 
     function renderReceiptModal() {
@@ -1892,7 +1892,7 @@
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">Diskon (Rp)</label>
-                  <input type="number" min="0" value="${m.diskon || 0}" onchange="state.editOrderModal.diskon = Number(this.value || 0); render();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                  <input type="number" min="0" value="${m.diskon || 0}" oninput="onEditOrderDiskonInput(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
                 </div>
               </div>
 
@@ -1908,7 +1908,7 @@
                   <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
                     <div class="min-w-0 flex-1">
                       <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(item.namaProduk)}</p>
-                      <input type="number" min="0" value="${item.hargaSatuan}" onchange="state.editOrderModal.items[${idx}].hargaSatuan = Number(this.value || 0); render();" class="mt-1 w-24 px-2 py-0.5 text-[11px] rounded border border-slate-200 bg-white">
+                      <input type="number" min="0" value="${item.hargaSatuan}" oninput="onEditOrderPriceInput(${idx}, this.value)" class="mt-1 w-24 px-2 py-0.5 text-[11px] rounded border border-slate-200 bg-white">
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
                       <button type="button" onclick="editOrderChangeQty(${idx}, -1)" class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-xs font-bold">-</button>
@@ -1922,7 +1922,7 @@
 
               <div class="flex items-center justify-between pt-2 border-t border-slate-100">
                 <span class="text-xs font-semibold text-slate-500">Total Baru</span>
-                <span class="text-base font-bold text-emerald-700">${formatRupiah(total)}</span>
+                <span id="edit-order-total-text" class="text-base font-bold text-emerald-700">${formatRupiah(total)}</span>
               </div>
 
               <div class="flex gap-2 pt-1">
@@ -2045,6 +2045,36 @@
     function switchTab(tab) { state.activeTab = tab; render(); }
     function setFilterKategoriPos(kat) { state.filterKategoriPos = kat; render(); }
     function clearCart() { state.cart = []; state.posDiskon = 0; render(); }
+
+    function onPosDiskonInput(val) {
+      state.posDiskon = Math.max(0, Number(val || 0));
+      const subtotal = state.cart.reduce((s, i) => s + (i.jumlah * i.hargaSatuan), 0);
+      const total = Math.max(0, subtotal - Math.min(subtotal, state.posDiskon));
+      const el = document.getElementById("pos-total-text");
+      if (el) el.textContent = formatRupiah(total);
+    }
+
+    function updateEditOrderTotalDisplay() {
+      const m = state.editOrderModal;
+      if (!m) return;
+      const subtotal = m.items.reduce((s, i) => s + (Number(i.jumlah) * Number(i.hargaSatuan)), 0);
+      const diskon = Math.min(subtotal, Math.max(0, Number(m.diskon || 0)));
+      const total = Math.max(0, subtotal - diskon);
+      const el = document.getElementById("edit-order-total-text");
+      if (el) el.textContent = formatRupiah(total);
+    }
+
+    function onEditOrderDiskonInput(val) {
+      if (!state.editOrderModal) return;
+      state.editOrderModal.diskon = Math.max(0, Number(val || 0));
+      updateEditOrderTotalDisplay();
+    }
+
+    function onEditOrderPriceInput(idx, val) {
+      if (!state.editOrderModal || !state.editOrderModal.items[idx]) return;
+      state.editOrderModal.items[idx].hargaSatuan = Math.max(0, Number(val || 0));
+      updateEditOrderTotalDisplay();
+    }
 
     function onSearchPosPelanggan(val) {
       state.posPelangganQuery = val;
